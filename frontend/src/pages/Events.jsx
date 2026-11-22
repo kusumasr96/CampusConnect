@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, ExternalLink, FileText, LoaderCircle, Upload } from 'lucide-react';
+import { CalendarDays, ExternalLink, FileText, LoaderCircle, Trash2, Upload } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100';
@@ -23,7 +23,7 @@ const emptyForm = {
   brochure: null
 };
 
-export default function Events() {
+export default function Events({ isAdmin = false }) {
   const [events, setEvents] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [loading, setLoading] = useState(true);
@@ -76,11 +76,27 @@ export default function Events() {
     }
   };
 
+  const deleteEvent = async (item) => {
+    if (!window.confirm(`Delete "${item.title}" event?`)) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(`/events/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+      setEvents((current) => current.filter((event) => event.id !== item.id));
+      setNotice('Event deleted.');
+    } catch (deleteError) {
+      setError(deleteError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-4xl space-y-7">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">Teacher tools</p>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">College events</h1>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">{isAdmin ? 'Administration' : 'Teacher tools'}</p>
+        <h1 className="mt-1 text-2xl font-bold text-slate-900">{isAdmin ? 'Manage college events' : 'College events'}</h1>
         <p className="mt-1 text-sm text-slate-500">Create events for students and attach a PDF brochure.</p>
       </header>
 
@@ -148,9 +164,14 @@ export default function Events() {
               <h3 className="font-semibold text-slate-900">{item.title}</h3>
               <p className="mt-1 text-sm text-slate-500">{new Date(`${item.date}T00:00:00`).toLocaleDateString()} · {item.venue}</p>
             </div>
-            <div className="flex gap-4 text-sm font-semibold">
+            <div className="flex flex-wrap items-center gap-4 text-sm font-semibold">
               {item.registration_link && <a href={item.registration_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-600">Registration <ExternalLink className="h-3.5 w-3.5" /></a>}
               {item.brochure_url && <a href={item.brochure_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-slate-600">Brochure <FileText className="h-3.5 w-3.5" /></a>}
+              {isAdmin && (
+                <button type="button" disabled={busy} onClick={() => deleteEvent(item)} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-sm text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                  <Trash2 className="h-4 w-4" /> Delete
+                </button>
+              )}
             </div>
           </article>
         ))}

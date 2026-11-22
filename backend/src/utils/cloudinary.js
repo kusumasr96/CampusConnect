@@ -40,6 +40,13 @@ const uploadBuffer = (file, folder, resourceType) => new Promise((resolve, rejec
 });
 
 const deleteAsset = (asset, resourceType) => new Promise((resolve, reject) => {
+  try {
+    configureCloudinary();
+  } catch (error) {
+    reject(error);
+    return;
+  }
+
   cloudinary.uploader.destroy(asset.public_id, { resource_type: resourceType }, (error, result) => {
     if (error) {
       reject(error);
@@ -49,4 +56,34 @@ const deleteAsset = (asset, resourceType) => new Promise((resolve, reject) => {
   });
 });
 
-module.exports = { uploadBuffer, deleteAsset };
+const deleteAssetByUrl = (secureUrl, resourceType) => {
+  let url;
+  try {
+    url = new URL(secureUrl);
+  } catch {
+    return Promise.reject(new Error('Invalid Cloudinary asset URL'));
+  }
+  if (url.hostname !== 'res.cloudinary.com') {
+    return Promise.reject(new Error('Asset URL is not hosted by Cloudinary'));
+  }
+
+  const segments = url.pathname.split('/').filter(Boolean);
+  const uploadIndex = segments.findIndex((segment, index) =>
+    segment === resourceType && segments[index + 1] === 'upload'
+  );
+  if (uploadIndex < 0) {
+    return Promise.reject(new Error('Cloudinary asset URL has an unexpected resource type'));
+  }
+
+  const publicIdSegments = segments.slice(uploadIndex + 2);
+  if (/^v\d+$/.test(publicIdSegments[0] || '')) publicIdSegments.shift();
+  if (publicIdSegments.length === 0) {
+    return Promise.reject(new Error('Cloudinary asset URL is missing its public ID'));
+  }
+
+  let publicId = publicIdSegments.join('/');
+  if (resourceType === 'image') publicId = publicId.replace(/\.[^/.]+$/, '');
+  return deleteAsset({ public_id: publicId }, resourceType);
+};
+
+module.exports = { uploadBuffer, deleteAsset, deleteAssetByUrl };

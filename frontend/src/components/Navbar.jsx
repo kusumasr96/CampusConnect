@@ -17,9 +17,11 @@ export default function Navbar({ user, onLogout }) {
           <Link to="/feed" className="flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-indigo-600">
             <Home className="h-4 w-4" /> Feed
           </Link>
-          <Link to="/attendance" className="flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-indigo-600">
-            <CheckSquare className="h-4 w-4" /> Attendance
-          </Link>
+          {['Teacher', 'Student'].includes(user.role) && (
+            <Link to="/attendance" className="flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-indigo-600">
+              <CheckSquare className="h-4 w-4" /> Attendance
+            </Link>
+          )}
           {user.role === 'Student' && (
             <Link to="/schedule" className="flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-indigo-600">
               <Calendar className="h-4 w-4" /> My exams
@@ -75,9 +77,11 @@ export default function Navbar({ user, onLogout }) {
           <Link to="/feed" onClick={closeMenu} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
             <Home className="h-4 w-4" /> Feed
           </Link>
-          <Link to="/attendance" onClick={closeMenu} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
-            <CheckSquare className="h-4 w-4" /> Attendance
-          </Link>
+          {['Teacher', 'Student'].includes(user.role) && (
+            <Link to="/attendance" onClick={closeMenu} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
+              <CheckSquare className="h-4 w-4" /> Attendance
+            </Link>
+          )}
           {user.role === 'Student' && (
             <Link to="/schedule" onClick={closeMenu} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
               <Calendar className="h-4 w-4" /> My exams

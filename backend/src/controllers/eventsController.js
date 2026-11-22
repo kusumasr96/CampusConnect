@@ -1,6 +1,7 @@
 const db = require('../db');
-const { uploadBuffer, deleteAsset } = require('../utils/cloudinary');
+const { uploadBuffer, deleteAsset, deleteAssetByUrl } = require('../utils/cloudinary');
 
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const eventTypes = new Set(['Technical', 'Cultural', 'Workshop', 'Notice']);
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -102,5 +103,37 @@ exports.getEvents = async (req, res) => {
   } catch (error) {
     console.error('Event List Error:', error);
     return res.status(500).json({ error: 'Failed to fetch events' });
+  }
+};
+
+exports.deleteEvent = async (req, res) => {
+  const { eventId } = req.params;
+  if (!uuidPattern.test(eventId || '')) {
+    return res.status(400).json({ error: 'Invalid event ID' });
+  }
+
+  try {
+    const existing = await db.query(
+      'SELECT id, brochure_url FROM events WHERE id = $1',
+      [eventId]
+    );
+    if (existing.rowCount === 0) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+
+    if (existing.rows[0].brochure_url) {
+      await deleteAssetByUrl(existing.rows[0].brochure_url, 'raw');
+    }
+    const result = await db.query(
+      'DELETE FROM events WHERE id = $1 RETURNING id',
+      [eventId]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+    return res.json({ message: 'Event deleted' });
+  } catch (error) {
+    console.error('Delete Event Error:', error);
+    return res.status(500).json({ error: 'Failed to delete event' });
   }
 };

@@ -145,8 +145,18 @@ exports.createMessage = async (req, res) => {
     const recipientId = conversation.rows[0].teacher_id === req.user.id
       ? conversation.rows[0].student_id
       : conversation.rows[0].teacher_id;
+    const notificationResult = await db.query(
+      `INSERT INTO notifications (user_id, type, message, is_read, conversation_id, message_id)
+       VALUES ($1, 'NEW_MESSAGE', $2, FALSE, $3, $4)
+       RETURNING id, user_id, type, message, is_read,
+                 conversation_id AS "conversationId", created_at`,
+      [recipientId, `New message from ${req.user.username}`, conversationId, message.id]
+    );
     const io = req.app && req.app.get('socketio');
-    if (io) io.to(`user_${recipientId}`).emit('receive_message', message);
+    if (io) {
+      io.to(`user_${recipientId}`).emit('receive_message', message);
+      io.to(`user_${recipientId}`).emit('new_notification', notificationResult.rows[0]);
+    }
     return res.status(201).json(message);
   } catch (error) {
     console.error('Create Message Error:', error);

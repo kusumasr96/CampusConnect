@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, MessageSquare, Send } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -14,6 +15,7 @@ async function request(path, options = {}) {
 }
 
 export default function Inbox({ user }) {
+  const [searchParams] = useSearchParams();
   const [students, setStudents] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [selectedConversation, setSelectedConversation] = useState(null);
@@ -23,6 +25,7 @@ export default function Inbox({ user }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const requestedConversationId = searchParams.get('conversationId');
 
   const loadConversations = useCallback(async () => {
     try {
@@ -49,6 +52,16 @@ export default function Inbox({ user }) {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [user.role]);
+
+  useEffect(() => {
+    if (!requestedConversationId || loading) return;
+    const conversation = conversations.find((item) => item.id === requestedConversationId);
+    if (conversation) {
+      setSelectedConversation(conversation);
+    } else {
+      setError('Conversation not found or unavailable');
+    }
+  }, [requestedConversationId, conversations, loading]);
 
   useEffect(() => {
     if (!selectedConversation) {

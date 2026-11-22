@@ -1,5 +1,6 @@
+const { randomUUID } = require('crypto');
 const db = require('../db');
-const { uploadBuffer, deleteAsset } = require('../utils/cloudinary');
+const { uploadBuffer, deleteAsset, deleteAssetByUrl } = require('../utils/cloudinary');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const timetableTypes = new Set(['exam', 'test', 'class']);
@@ -29,14 +30,72 @@ const validUploadContent = (file) => {
 exports.getUsers = async (req, res) => {
   try {
     const result = await db.query(
-      `SELECT id, username, college_email, role, avatar_url, is_active, created_at
-       FROM users
-       ORDER BY created_at DESC, username`
+      `SELECT u.id, u.username, u.college_email, u.role, u.avatar_url, u.is_active, u.created_at,
+              ar.section, ar.branch, ar.semester
+       FROM users u
+       LEFT JOIN authorized_records ar ON ar.id = u.record_id
+       ORDER BY u.created_at DESC, u.username`
     );
     return res.json(result.rows);
   } catch (error) {
     console.error('Admin User Directory Error:', error);
     return res.status(500).json({ error: 'Failed to fetch user directory' });
+  }
+};
+
+exports.getBroadcasts = async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT COALESCE(broadcast_id, MIN(id::text)::uuid) AS id,
+              message, MIN(created_at) AS created_at, COUNT(*)::int AS recipient_count
+       FROM notifications
+       WHERE type = 'COLLEGE_BROADCAST'
+       GROUP BY broadcast_id, message,
+                CASE WHEN broadcast_id IS NULL THEN created_at END
+       ORDER BY MIN(created_at) DESC`
+    );
+    return res.json(result.rows);
+  } catch (error) {
+    console.error('Admin Broadcast List Error:', error);
+    return res.status(500).json({ error: 'Failed to fetch broadcasts' });
+  }
+};
+
+exports.deleteBroadcast = async (req, res) => {
+  const { broadcastId } = req.params;
+  if (!uuidPattern.test(broadcastId || '')) {
+    return res.status(400).json({ error: 'Invalid broadcast ID' });
+  }
+
+  try {
+    const result = await db.query(
+      `DELETE FROM notifications n
+       WHERE n.type = 'COLLEGE_BROADCAST'
+         AND (
+           n.broadcast_id = $1
+           OR (
+             n.broadcast_id IS NULL
+             AND EXISTS (
+               SELECT 1
+               FROM notifications original
+               WHERE original.id = $1
+                 AND original.type = 'COLLEGE_BROADCAST'
+                 AND original.broadcast_id IS NULL
+                 AND original.message = n.message
+                 AND original.created_at = n.created_at
+             )
+           )
+         )
+       RETURNING n.id`,
+      [broadcastId]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Broadcast not found' });
+    }
+    return res.json({ deletedCount: result.rowCount });
+  } catch (error) {
+    console.error('Delete Admin Broadcast Error:', error);
+    return res.status(500).json({ error: 'Failed to delete broadcast' });
   }
 };
 
@@ -47,13 +106,14 @@ exports.broadcastNotification = async (req, res) => {
   }
 
   try {
+    const broadcastId = randomUUID();
     const result = await db.query(
-      `INSERT INTO notifications (user_id, type, message)
-       SELECT id, 'COLLEGE_BROADCAST', $1
+      `INSERT INTO notifications (user_id, type, message, broadcast_id)
+       SELECT id, 'COLLEGE_BROADCAST', $1, $2
        FROM users
        WHERE role IN ('Student', 'Teacher') AND is_active = TRUE
-       RETURNING id, user_id, type, message, is_read, created_at`,
-      [message.trim()]
+       RETURNING id, user_id, type, message, is_read, broadcast_id, created_at`,
+      [message.trim(), broadcastId]
     );
     const io = req.app && req.app.get('socketio');
     if (io) {
@@ -61,10 +121,55 @@ exports.broadcastNotification = async (req, res) => {
         io.to(`user_${notification.user_id}`).emit('new_notification', notification);
       }
     }
-    return res.status(201).json({ deliveredCount: result.rowCount });
+    return res.status(201).json({ deliveredCount: result.rowCount, broadcastId });
   } catch (error) {
     console.error('Broadcast Notification Error:', error);
     return res.status(500).json({ error: 'Failed to broadcast notification' });
+  }
+};
+
+exports.getMessages = async (req, res) => {
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 100);
+  const offset = Math.max(Number.parseInt(req.query.offset, 10) || 0, 0);
+  try {
+    const result = await db.query(
+      `SELECT m.id, m.conversation_id, m.sender_id, m.text, m.sent_at,
+              sender.username AS sender_username,
+              CASE WHEN m.sender_id = c.teacher_id THEN s.username ELSE t.username END AS recipient_username
+       FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id
+       JOIN users sender ON sender.id = m.sender_id
+       JOIN users s ON s.id = c.student_id
+       JOIN users t ON t.id = c.teacher_id
+       ORDER BY m.sent_at DESC, m.id DESC
+       LIMIT $1 OFFSET $2`,
+      [limit, offset]
+    );
+    return res.json(result.rows);
+  } catch (error) {
+    console.error('Admin Message List Error:', error);
+    return res.status(500).json({ error: 'Failed to fetch messages' });
+  }
+};
+
+exports.deleteMessage = async (req, res) => {
+  const { messageId } = req.params;
+  if (!uuidPattern.test(messageId || '')) {
+    return res.status(400).json({ error: 'Invalid message ID' });
+  }
+
+  try {
+    const result = await db.query(
+      'DELETE FROM messages WHERE id = $1 RETURNING id',
+      [messageId]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    return res.json({ message: 'Message deleted' });
+  } catch (error) {
+    console.error('Delete Admin Message Error:', error);
+    return res.status(500).json({ error: 'Failed to delete message' });
   }
 };
 
@@ -151,11 +256,42 @@ exports.getTimetableUploads = async (req, res) => {
   }
 };
 
+exports.deleteTimetableUpload = async (req, res) => {
+  const { timetableId } = req.params;
+  if (!uuidPattern.test(timetableId || '')) {
+    return res.status(400).json({ error: 'Invalid timetable ID' });
+  }
+
+  try {
+    const existing = await db.query(
+      'SELECT id, file_url, file_type FROM timetable_uploads WHERE id = $1',
+      [timetableId]
+    );
+    if (existing.rowCount === 0) {
+      return res.status(404).json({ error: 'Timetable not found' });
+    }
+
+    const resourceType = existing.rows[0].file_type.startsWith('image/') ? 'image' : 'raw';
+    await deleteAssetByUrl(existing.rows[0].file_url, resourceType);
+    const result = await db.query(
+      'DELETE FROM timetable_uploads WHERE id = $1 RETURNING id',
+      [timetableId]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Timetable not found' });
+    }
+    return res.json({ message: 'Timetable deleted' });
+  } catch (error) {
+    console.error('Delete Timetable Error:', error);
+    return res.status(500).json({ error: 'Failed to delete timetable' });
+  }
+};
+
 exports.getNotifications = async (req, res) => {
   try {
     const [notifications, count] = await Promise.all([
       db.query(
-        `SELECT id, type, message, is_read, created_at
+        `SELECT id, type, message, is_read, conversation_id AS "conversationId", created_at
          FROM notifications
          WHERE user_id = $1
          ORDER BY created_at DESC
@@ -198,4 +334,4 @@ exports.markNotificationRead = async (req, res) => {
   }
 };
 
-exports.imageTypes = imageTypes;
+module.exports.imageTypes = imageTypes;

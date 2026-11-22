@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { io } from 'socket.io-client';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const SOCKET_BASE = API_BASE.replace(/\/api\/?$/, '');
 
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -14,14 +17,17 @@ async function request(path, options = {}) {
 }
 
 export default function NotificationsBell() {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [error, setError] = useState('');
+  const notificationIds = useRef(new Set());
 
   const loadNotifications = useCallback(async () => {
     try {
       const result = await request('/notifications');
+      notificationIds.current = new Set(result.notifications.map((notification) => notification.id));
       setNotifications(result.notifications);
       setUnreadCount(result.unreadCount);
       setError('');
@@ -36,6 +42,23 @@ export default function NotificationsBell() {
     return () => window.clearInterval(timer);
   }, [loadNotifications]);
 
+  useEffect(() => {
+    const socket = io(SOCKET_BASE, { withCredentials: true });
+    const handleNewNotification = (notification) => {
+      if (notificationIds.current.has(notification.id)) return;
+      notificationIds.current.add(notification.id);
+      setNotifications((current) => [notification, ...current].slice(0, 50));
+      if (!notification.is_read) {
+        setUnreadCount((current) => current + 1);
+      }
+    };
+    socket.on('new_notification', handleNewNotification);
+    return () => {
+      socket.off('new_notification', handleNewNotification);
+      socket.disconnect();
+    };
+  }, []);
+
   const markRead = async (notification) => {
     if (notification.is_read) return;
     try {
@@ -46,6 +69,14 @@ export default function NotificationsBell() {
       setUnreadCount((current) => Math.max(0, current - 1));
     } catch (markError) {
       setError(markError.message);
+    }
+  };
+
+  const handleNotificationClick = async (notification) => {
+    await markRead(notification);
+    setOpen(false);
+    if (notification.type === 'NEW_MESSAGE' && notification.conversationId) {
+      navigate(`/messages?conversationId=${encodeURIComponent(notification.conversationId)}`);
     }
   };
 
@@ -79,7 +110,7 @@ export default function NotificationsBell() {
               <li key={notification.id}>
                 <button
                   type="button"
-                  onClick={() => markRead(notification)}
+                  onClick={() => handleNotificationClick(notification)}
                   className={`w-full border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50 ${
                     notification.is_read ? 'bg-white' : 'bg-indigo-50/60'
                   }`}

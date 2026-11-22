@@ -14,9 +14,10 @@ router.get('/', authenticateToken, eventsController.getEvents);
 router.post(
   '/',
   authenticateToken,
-  authorizeRoles('Teacher'),
+  authorizeRoles('Teacher', 'Admin'),
   brochureUpload,
   eventsController.createEvent
 );
+router.delete('/:eventId', authenticateToken, authorizeRoles('Admin'), eventsController.deleteEvent);
 
 module.exports = router;

@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { LoaderCircle, Send, Shield, Upload, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { LoaderCircle, MessageSquare, Send, Shield, Trash2, Upload, Users } from 'lucide-react';
+import Events from './Events';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const MESSAGE_PAGE_SIZE = 50;
 
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -17,13 +19,33 @@ const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 tex
 
 export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
+  const [broadcasts, setBroadcasts] = useState([]);
+  const [timetables, setTimetables] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [messageOffset, setMessageOffset] = useState(0);
   const [loadingUsers, setLoadingUsers] = useState(true);
+  const [loadingItems, setLoadingItems] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [activeTab, setActiveTab] = useState('users');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [sectionFilter, setSectionFilter] = useState('all');
   const [broadcast, setBroadcast] = useState('');
   const [timetable, setTimetable] = useState({ title: '', type: 'exam', semester: '1', file: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const sections = useMemo(
+    () => [...new Set(users.map((account) => account.section).filter(Boolean))].sort(),
+    [users]
+  );
+  const filteredUsers = useMemo(
+    () => users.filter((account) =>
+      (roleFilter === 'all' || account.role === roleFilter) &&
+      (sectionFilter === 'all' || account.section === sectionFilter)
+    ),
+    [users, roleFilter, sectionFilter]
+  );
 
   useEffect(() => {
     let active = true;
@@ -34,19 +56,56 @@ export default function AdminDashboard() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    const endpoints = {
+      broadcast: ['/admin/notifications/broadcasts', setBroadcasts],
+      timetables: ['/admin/timetables', setTimetables],
+      messages: ['/admin/messages', setMessages]
+    };
+    const target = endpoints[activeTab];
+    if (!target) return undefined;
+
+    let active = true;
+    setLoadingItems(true);
+    const endpoint = activeTab === 'messages'
+      ? `${target[0]}?limit=${MESSAGE_PAGE_SIZE}&offset=0`
+      : target[0];
+    request(endpoint)
+      .then((result) => {
+        if (!active) return;
+        target[1](result);
+        if (activeTab === 'messages') {
+          setMessageOffset(result.length);
+          setHasMoreMessages(result.length === MESSAGE_PAGE_SIZE);
+        }
+      })
+      .catch((loadError) => { if (active) setError(loadError.message); })
+      .finally(() => { if (active) setLoadingItems(false); });
+    return () => { active = false; };
+  }, [activeTab]);
+
   const sendBroadcast = async (event) => {
     event.preventDefault();
     setBusy(true);
     setError('');
     setNotice('');
+    const message = broadcast.trim();
     try {
       const result = await request('/admin/notifications/broadcast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: broadcast })
+        body: JSON.stringify({ message })
       });
       setBroadcast('');
       setNotice(`Notification delivered to ${result.deliveredCount} active students and teachers.`);
+      if (result.deliveredCount > 0) {
+        setBroadcasts((current) => [{
+          id: result.broadcastId,
+          message,
+          created_at: new Date().toISOString(),
+          recipient_count: result.deliveredCount
+        }, ...current]);
+      }
     } catch (submitError) {
       setError(submitError.message);
     } finally {
@@ -69,7 +128,8 @@ export default function AdminDashboard() {
     formData.append('semester', timetable.semester);
     formData.append('file', timetable.file);
     try {
-      await request('/admin/timetables', { method: 'POST', body: formData });
+      const created = await request('/admin/timetables', { method: 'POST', body: formData });
+      setTimetables((current) => [created, ...current]);
       setTimetable({ title: '', type: 'exam', semester: '1', file: null });
       event.target.reset();
       setNotice('2024 batch timetable uploaded.');
@@ -77,6 +137,72 @@ export default function AdminDashboard() {
       setError(submitError.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const deleteBroadcast = async (broadcastItem) => {
+    if (!window.confirm('Delete this broadcast for all recipients?')) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(`/admin/notifications/broadcasts/${encodeURIComponent(broadcastItem.id)}`, { method: 'DELETE' });
+      setBroadcasts((current) => current.filter((item) => item.id !== broadcastItem.id));
+      setNotice('Broadcast deleted for all recipients.');
+    } catch (deleteError) {
+      setError(deleteError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteTimetable = async (timetableItem) => {
+    if (!window.confirm(`Delete "${timetableItem.title}" timetable?`)) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(`/admin/timetables/${encodeURIComponent(timetableItem.id)}`, { method: 'DELETE' });
+      setTimetables((current) => current.filter((item) => item.id !== timetableItem.id));
+      setNotice('Timetable deleted.');
+    } catch (deleteError) {
+      setError(deleteError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteMessage = async (message) => {
+    if (!window.confirm('Delete this private chat message for everyone?')) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(`/admin/messages/${encodeURIComponent(message.id)}`, { method: 'DELETE' });
+      setMessages((current) => current.filter((item) => item.id !== message.id));
+      setMessageOffset((current) => Math.max(0, current - 1));
+      setNotice('Chat message deleted.');
+    } catch (deleteError) {
+      setError(deleteError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadOlderMessages = async () => {
+    setLoadingOlderMessages(true);
+    setError('');
+    try {
+      const result = await request(
+        `/admin/messages?limit=${MESSAGE_PAGE_SIZE}&offset=${messageOffset}`
+      );
+      setMessages((current) => [...current, ...result]);
+      setMessageOffset((current) => current + result.length);
+      setHasMoreMessages(result.length === MESSAGE_PAGE_SIZE);
+    } catch (loadError) {
+      setError(loadError.message);
+    } finally {
+      setLoadingOlderMessages(false);
     }
   };
 
@@ -96,7 +222,9 @@ export default function AdminDashboard() {
         {[
           ['users', 'User directory'],
           ['broadcast', 'Broadcast'],
-          ['timetables', 'Timetable uploads']
+          ['timetables', 'Timetable uploads'],
+          ['events', 'Events'],
+          ['messages', 'Private messages']
         ].map(([tab, label]) => (
           <button
             type="button"
@@ -119,30 +247,52 @@ export default function AdminDashboard() {
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
             <Users className="h-5 w-5 text-indigo-600" />
-            <h2 className="font-semibold">Registered accounts ({users.length})</h2>
+            <h2 className="font-semibold">Registered accounts ({filteredUsers.length})</h2>
+          </div>
+          <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2">
+            <label className="text-sm font-medium text-slate-700">
+              Filter by role
+              <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className={fieldClass}>
+                <option value="all">All roles</option>
+                <option value="Student">Students</option>
+                <option value="Teacher">Teachers</option>
+                <option value="Admin">Admins</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-slate-700">
+              Filter by section
+              <select value={sectionFilter} onChange={(event) => setSectionFilter(event.target.value)} className={fieldClass}>
+                <option value="all">All sections</option>
+                {sections.map((section) => <option key={section} value={section}>{section}</option>)}
+              </select>
+            </label>
           </div>
           {loadingUsers ? (
             <div className="flex justify-center py-12 text-indigo-600"><LoaderCircle className="h-6 w-6 animate-spin" /></div>
           ) : users.length === 0 ? (
             <p className="px-5 py-8 text-sm text-slate-500">No accounts have registered yet.</p>
+          ) : filteredUsers.length === 0 ? (
+            <p className="px-5 py-8 text-sm text-slate-500">No accounts match these filters.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] text-left text-sm">
+              <table className="w-full min-w-[850px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-5 py-3">Account</th>
                     <th className="px-5 py-3">Email</th>
                     <th className="px-5 py-3">Role</th>
+                    <th className="px-5 py-3">Section</th>
                     <th className="px-5 py-3">Status</th>
                     <th className="px-5 py-3">Registered</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {users.map((account) => (
+                  {filteredUsers.map((account) => (
                     <tr key={account.id}>
                       <td className="px-5 py-3 font-medium text-slate-900">{account.username}</td>
                       <td className="px-5 py-3 text-slate-600">{account.college_email}</td>
                       <td className="px-5 py-3">{account.role}</td>
+                      <td className="px-5 py-3">{account.section || '-'}</td>
                       <td className="px-5 py-3">{account.is_active ? 'Active' : 'Inactive'}</td>
                       <td className="px-5 py-3 text-slate-500">{new Date(account.created_at).toLocaleDateString()}</td>
                     </tr>
@@ -155,60 +305,136 @@ export default function AdminDashboard() {
       )}
 
       {activeTab === 'broadcast' && (
-        <form onSubmit={sendBroadcast} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div>
-            <h2 className="font-semibold text-slate-900">College-wide notification</h2>
-            <p className="mt-1 text-sm text-slate-500">This will create an unread notification for every active student and teacher.</p>
-          </div>
-          <label className="block text-sm font-medium text-slate-700">
-            Message
-            <textarea
-              value={broadcast}
-              onChange={(event) => setBroadcast(event.target.value)}
-              maxLength={2000}
-              required
-              rows={5}
-              className={fieldClass}
-            />
-          </label>
-          <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
-            <Send className="h-4 w-4" /> {busy ? 'Sending...' : 'Send broadcast'}
-          </button>
-        </form>
+        <div className="space-y-5">
+          <form onSubmit={sendBroadcast} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div>
+              <h2 className="font-semibold text-slate-900">College-wide notification</h2>
+              <p className="mt-1 text-sm text-slate-500">This will create an unread notification for every active student and teacher.</p>
+            </div>
+            <label className="block text-sm font-medium text-slate-700">
+              Message
+              <textarea
+                value={broadcast}
+                onChange={(event) => setBroadcast(event.target.value)}
+                maxLength={2000}
+                required
+                rows={5}
+                className={fieldClass}
+              />
+            </label>
+            <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+              <Send className="h-4 w-4" /> {busy ? 'Sending...' : 'Send broadcast'}
+            </button>
+          </form>
+
+          <section className="space-y-3">
+            <h2 className="font-semibold text-slate-900">Sent broadcasts</h2>
+            {loadingItems ? (
+              <div className="flex justify-center py-8 text-indigo-600"><LoaderCircle className="h-6 w-6 animate-spin" /></div>
+            ) : broadcasts.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No broadcasts have been sent.</p>
+            ) : broadcasts.map((item) => (
+              <article key={item.id} className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-start">
+                <div className="min-w-0">
+                  <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{item.message}</p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    {new Date(item.created_at).toLocaleString()} · Delivered to {item.recipient_count} recipients
+                  </p>
+                </div>
+                <button type="button" disabled={busy} onClick={() => deleteBroadcast(item)} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                  <Trash2 className="h-4 w-4" /> Delete
+                </button>
+              </article>
+            ))}
+          </section>
+        </div>
       )}
 
       {activeTab === 'timetables' && (
-        <form onSubmit={uploadTimetable} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <h2 className="font-semibold text-slate-900">Upload a 2024 batch timetable</h2>
-            <p className="mt-1 text-sm text-slate-500">PDF and common image formats are stored in Cloudinary.</p>
-          </div>
-          <label className="text-sm font-medium text-slate-700">
-            Title
-            <input value={timetable.title} onChange={(event) => setTimetable({ ...timetable, title: event.target.value })} maxLength={150} required className={fieldClass} />
-          </label>
-          <label className="text-sm font-medium text-slate-700">
-            Timetable type
-            <select value={timetable.type} onChange={(event) => setTimetable({ ...timetable, type: event.target.value })} className={fieldClass}>
-              <option value="exam">Exam</option>
-              <option value="test">Test</option>
-              <option value="class">Class</option>
-            </select>
-          </label>
-          <label className="text-sm font-medium text-slate-700">
-            Semester
-            <input type="number" min="1" step="1" value={timetable.semester} onChange={(event) => setTimetable({ ...timetable, semester: event.target.value })} required className={fieldClass} />
-          </label>
-          <label className="text-sm font-medium text-slate-700">
-            PDF or image
-            <input type="file" accept="application/pdf,image/jpeg,image/png,image/gif,image/webp" onChange={(event) => setTimetable({ ...timetable, file: event.target.files?.[0] || null })} required className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-indigo-700`} />
-          </label>
-          <div className="sm:col-span-2">
-            <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
-              <Upload className="h-4 w-4" /> {busy ? 'Uploading...' : 'Upload timetable'}
+        <div className="space-y-5">
+          <form onSubmit={uploadTimetable} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <h2 className="font-semibold text-slate-900">Upload a 2024 batch timetable</h2>
+              <p className="mt-1 text-sm text-slate-500">PDF and common image formats are stored in Cloudinary.</p>
+            </div>
+            <label className="text-sm font-medium text-slate-700">
+              Title
+              <input value={timetable.title} onChange={(event) => setTimetable({ ...timetable, title: event.target.value })} maxLength={150} required className={fieldClass} />
+            </label>
+            <label className="text-sm font-medium text-slate-700">
+              Timetable type
+              <select value={timetable.type} onChange={(event) => setTimetable({ ...timetable, type: event.target.value })} className={fieldClass}>
+                <option value="exam">Exam</option>
+                <option value="test">Test</option>
+                <option value="class">Class</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-slate-700">
+              Semester
+              <input type="number" min="1" step="1" value={timetable.semester} onChange={(event) => setTimetable({ ...timetable, semester: event.target.value })} required className={fieldClass} />
+            </label>
+            <label className="text-sm font-medium text-slate-700">
+              PDF or image
+              <input type="file" accept="application/pdf,image/jpeg,image/png,image/gif,image/webp" onChange={(event) => setTimetable({ ...timetable, file: event.target.files?.[0] || null })} required className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-indigo-700`} />
+            </label>
+            <div className="sm:col-span-2">
+              <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+                <Upload className="h-4 w-4" /> {busy ? 'Uploading...' : 'Upload timetable'}
+              </button>
+            </div>
+          </form>
+
+          <section className="space-y-3">
+            <h2 className="font-semibold text-slate-900">Uploaded timetables</h2>
+            {loadingItems ? (
+              <div className="flex justify-center py-8 text-indigo-600"><LoaderCircle className="h-6 w-6 animate-spin" /></div>
+            ) : timetables.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No timetables uploaded.</p>
+            ) : timetables.map((item) => (
+              <article key={item.id} className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
+                <div>
+                  <a href={item.file_url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{item.title}</a>
+                  <p className="mt-1 text-sm text-slate-500">{item.type} · Semester {item.semester} · Batch {item.batch_year}</p>
+                </div>
+                <button type="button" disabled={busy} onClick={() => deleteTimetable(item)} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                  <Trash2 className="h-4 w-4" /> Delete
+                </button>
+              </article>
+            ))}
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'events' && <Events isAdmin />}
+
+      {activeTab === 'messages' && (
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+            <MessageSquare className="h-5 w-5 text-indigo-600" /> Private messages
+          </h2>
+          <p className="text-sm text-slate-500">Admins can remove any message from a Teacher-Student conversation.</p>
+          {loadingItems ? (
+            <div className="flex justify-center py-8 text-indigo-600"><LoaderCircle className="h-6 w-6 animate-spin" /></div>
+          ) : messages.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No private messages to review.</p>
+          ) : messages.map((message) => (
+            <article key={message.id} className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-start">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-600">{message.sender_username} to {message.recipient_username}</p>
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-800">{message.text}</p>
+                <p className="mt-2 text-xs text-slate-500">{new Date(message.sent_at).toLocaleString()}</p>
+              </div>
+              <button type="button" disabled={busy} onClick={() => deleteMessage(message)} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                <Trash2 className="h-4 w-4" /> Delete
+              </button>
+            </article>
+          ))}
+          {!loadingItems && hasMoreMessages && (
+            <button type="button" disabled={loadingOlderMessages} onClick={loadOlderMessages} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              {loadingOlderMessages ? 'Loading...' : 'Load older messages'}
             </button>
-          </div>
-        </form>
+          )}
+        </section>
       )}
     </div>
   );

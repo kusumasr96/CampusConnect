@@ -127,8 +127,21 @@ CREATE TABLE IF NOT EXISTS notifications (
     type VARCHAR(50) NOT NULL,
     message TEXT NOT NULL,
     is_read BOOLEAN DEFAULT FALSE,
+    conversation_id UUID REFERENCES conversations(id) ON DELETE CASCADE,
+    broadcast_id UUID,
+    message_id UUID REFERENCES messages(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE notifications
+    ADD COLUMN IF NOT EXISTS conversation_id UUID REFERENCES conversations(id) ON DELETE CASCADE;
+ALTER TABLE notifications
+    ADD COLUMN IF NOT EXISTS broadcast_id UUID;
+ALTER TABLE notifications
+    ADD COLUMN IF NOT EXISTS message_id UUID REFERENCES messages(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS notifications_broadcast_id_idx
+    ON notifications (broadcast_id) WHERE broadcast_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notifications_message_id_idx
+    ON notifications (message_id) WHERE message_id IS NOT NULL;
 
 -- 13. Subjects Table
 CREATE TABLE IF NOT EXISTS subjects (

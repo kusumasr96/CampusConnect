@@ -85,7 +85,7 @@ export default function App() {
                 <Route path="/register" element={!user ? <Register /> : <Navigate to={ROLE_HOME[user.role] || '/feed'} replace />} />
                 <Route path="/feed" element={user ? <Feed user={user} /> : <Navigate to="/login" replace />} />
                 <Route path="/" element={<Navigate to={user ? ROLE_HOME[user.role] || '/feed' : '/login'} replace />} />
-                <Route path="/attendance" element={user ? <Attendance user={user} /> : <Navigate to="/login" replace />} />
+                <Route path="/attendance" element={user && ['Teacher', 'Student'].includes(user.role) ? <Attendance user={user} /> : <Navigate to={user ? ROLE_HOME[user.role] || '/feed' : '/login'} replace />} />
                 <Route path="/schedule" element={user?.role === 'Student' ? <Schedule user={user} /> : <Navigate to={user ? ROLE_HOME[user.role] || '/feed' : '/login'} replace />} />
                 <Route path="/campus" element={user?.role === 'Student' ? <CampusDashboard /> : <Navigate to={user ? ROLE_HOME[user.role] || '/feed' : '/login'} replace />} />
                 <Route path="/admin" element={user?.role === 'Admin' ? <AdminDashboard /> : <Navigate to={user ? ROLE_HOME[user.role] || '/feed' : '/login'} replace />} />
