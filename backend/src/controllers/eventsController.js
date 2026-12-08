@@ -59,8 +59,9 @@ exports.createEvent = async (req, res) => {
       `INSERT INTO events
          (title, type, date, start_time, end_time, venue, description,
           registration_link, brochure_url, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING id, title, type, date, start_time, end_time, venue, description,
+       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id, title, type, TO_CHAR(date, 'YYYY-MM-DD') AS date,
+                 start_time, end_time, venue, description,
                  registration_link, brochure_url, created_by, created_at`,
       [
         title.trim(),
@@ -92,7 +93,8 @@ exports.createEvent = async (req, res) => {
 exports.getEvents = async (req, res) => {
   try {
     const result = await db.query(
-      `SELECT e.id, e.title, e.type, e.date, e.start_time, e.end_time, e.venue,
+      `SELECT e.id, e.title, e.type, TO_CHAR(e.date, 'YYYY-MM-DD') AS date,
+              e.start_time, e.end_time, e.venue,
               e.description, e.registration_link, e.brochure_url, e.created_at,
               u.username AS creator_username
        FROM events e

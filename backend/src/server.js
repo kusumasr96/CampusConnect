@@ -82,7 +82,10 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'test') {
-  server.listen(PORT, () => console.log(`CampusConnect server running on port ${PORT}`));
+  const { startAuthorizedRecordsWatcher } = require('./utils/authorizedRecordsWatcher');
+  startAuthorizedRecordsWatcher().finally(() => {
+    server.listen(PORT, () => console.log(`CampusConnect server running on port ${PORT}`));
+  });
 }
 
 module.exports = { app, server };

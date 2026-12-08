@@ -29,8 +29,11 @@ function parseCsv(contents, inferredRole) {
 
   const headers = rows[0].map((header) => {
     const normalizedHeader = String(header).trim().toLowerCase();
-    if (normalizedHeader === 'name') return 'full_name';
-    if (normalizedHeader === 'email') return 'college_email';
+    if (['name', 'full_name'].includes(normalizedHeader)) return 'full_name';
+    if (['email', 'college_email'].includes(normalizedHeader)) return 'college_email';
+    if (['usn', 'employee_id', 'usn_or_employee_id'].includes(normalizedHeader)) {
+      return 'usn_or_employee_id';
+    }
     return normalizedHeader;
   });
   if (new Set(headers).size !== headers.length) {
@@ -66,7 +69,7 @@ function validateRecords(records) {
     const record = {
       role: allowedRoles.get((row.role || inferredRole || '').toLowerCase()),
       fullName: (row.full_name || '').trim(),
-      employeeId: (row.usn_or_employee_id || '').trim(),
+      employeeId: (row.usn_or_employee_id || '').trim().toUpperCase(),
       email: (row.college_email || '').trim().toLowerCase(),
       branch: (row.branch || '').trim() || null,
       section: (row.section || '').trim() || null,
@@ -123,11 +126,11 @@ function validateRecords(records) {
 
 function inferRoleFromFilename(csvPath) {
   const filename = path.basename(csvPath).toLowerCase();
-  const match = filename.match(/^(student|teacher|admin)\.csv$/);
-  return match ? allowedRoles.get(match[1]) : null;
+  const match = filename.match(/^(students?|teachers?|admins?)\.csv$/);
+  return match ? allowedRoles.get(match[1].replace(/s$/, '')) : null;
 }
 
-async function importRecords(csvPaths) {
+async function importRecords(csvPaths, { syncMissing = false } = {}) {
   const files = Array.isArray(csvPaths) ? csvPaths : [csvPaths];
   if (files.length === 0 || files.some((file) => !file)) {
     throw new Error('Provide at least one CSV file.');
@@ -152,7 +155,14 @@ async function importRecords(csvPaths) {
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtext($1))',
+      ['campusconnect-authorized-records-csv-sync'],
+    );
+    const syncedIdsByRole = new Map();
     for (const record of normalizedRecords) {
+      const syncedIds = syncedIdsByRole.get(record.role) || [];
+      syncedIdsByRole.set(record.role, syncedIds);
       const values = [
         record.role,
         record.fullName,
@@ -166,7 +176,7 @@ async function importRecords(csvPaths) {
       const existing = await client.query(
         `SELECT id
          FROM authorized_records
-         WHERE LOWER(college_email) = $1 OR usn_or_employee_id = $2
+         WHERE LOWER(college_email) = $1 OR LOWER(usn_or_employee_id) = LOWER($2)
          FOR UPDATE`,
         [record.email, record.employeeId],
       );
@@ -176,25 +186,43 @@ async function importRecords(csvPaths) {
       }
 
       if (existing.rows.length === 1) {
-        await client.query(
+        const updated = await client.query(
           `UPDATE authorized_records
            SET role = $1, full_name = $2, usn_or_employee_id = $3, college_email = $4,
-               branch = $5, semester = $6, section = $7, department = $8
-           WHERE id = $9`,
+               branch = $5, semester = $6, section = $7, department = $8, is_active = TRUE
+           WHERE id = $9
+           RETURNING id`,
           [...values, existing.rows[0].id],
         );
+        syncedIds.push(updated.rows[0].id);
       } else {
-        await client.query(
+        const inserted = await client.query(
           `INSERT INTO authorized_records
              (role, full_name, usn_or_employee_id, college_email, branch, semester, section, department)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
           values,
+        );
+        syncedIds.push(inserted.rows[0].id);
+      }
+    }
+    if (syncMissing) {
+      for (const [role, syncedIds] of syncedIdsByRole) {
+        await client.query(
+          `UPDATE authorized_records
+           SET is_active = FALSE
+           WHERE role = $1 AND NOT (id = ANY($2::uuid[]))`,
+          [role, syncedIds],
         );
       }
     }
     await client.query('COMMIT');
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      console.error('Authorized Record Import Rollback Error:', rollbackError);
+    }
     if (!error.code) throw error;
     if (error.code === '23505') {
       throw new Error('A record conflicts with an existing email or ID. No records were imported.');
@@ -215,9 +243,9 @@ if (require.main === module) {
         path.join(__dirname, filename),
       );
 
-  importRecords(filesToImport)
+  importRecords(filesToImport, { syncMissing: true })
     .then(async (count) => {
-      console.log(`Imported ${count} authorized records.`);
+      console.log(`Synchronized ${count} authorized records.`);
       await db.pool.end();
     })
     .catch(async (error) => {

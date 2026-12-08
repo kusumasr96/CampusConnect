@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, FileText, LoaderCircle } from 'lucide-react';
+import { formatEventDate } from '../utils/eventDate';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -8,14 +9,6 @@ async function request(path, signal) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || 'Unable to load campus information');
   return result;
-}
-
-function formatDate(date) {
-  return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  });
 }
 
 export default function CampusDashboard() {
@@ -79,7 +72,11 @@ export default function CampusDashboard() {
                       <h3 className="font-semibold text-slate-900">{event.title}</h3>
                       <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{event.type}</span>
                     </div>
-                    <p className="mt-2 text-sm text-slate-600">{formatDate(event.date)} · {event.start_time.slice(0, 5)} · {event.venue}</p>
+                    <p className="mt-2 text-sm text-slate-600">{formatEventDate(event.date, {
+                      year: 'numeric',
+                      month: 'short',
+                      day: 'numeric'
+                    })} · {event.start_time.slice(0, 5)} · {event.venue}</p>
                     {event.description && <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{event.description}</p>}
                     <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
                       {event.registration_link && (

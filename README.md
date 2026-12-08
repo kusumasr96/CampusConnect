@@ -58,10 +58,12 @@ column in addition to the name and email columns:
 name,email,usn_or_employee_id
 ```
 
-The importer infers each role from the exact filenames `student.csv`,
-`teacher.csv`, and `admin.csv`. It accepts `name`/`email` or the database-style
-`full_name`/`college_email` headers. The IDs must be the actual college USN or
-employee IDs, not generated values. Put all three CSVs in `backend/` and run:
+The importer infers each role from the filenames `student.csv`, `teacher.csv`,
+and `admin.csv`. It accepts `name`/`email` or the database-style
+`full_name`/`college_email` headers, and `usn`, `employee_id`, or
+`usn_or_employee_id` for the unique identifier. IDs must be the actual college
+USN or employee IDs, not generated values. Put all three CSVs in `backend/` and
+run:
 
 ```powershell
 npm run db:import-authorized-records
@@ -69,10 +71,14 @@ npm run db:import-authorized-records
 
 You can also pass one or more explicit CSV paths to
 `node import-authorized-records.js`.
-The import validates the entire file and uses a transaction; invalid rows or
-conflicts with existing records prevent the import. After a successful import,
-register using the exact email and role from the roster, then log in with that
-email and the password chosen during registration.
+These three files are the authorized-record source of truth. The backend
+synchronizes them at startup and when it detects a saved CSV change. Matching
+records are updated by email or ID rather than duplicated; records removed from
+a CSV are marked inactive (not deleted), preserving database history while
+preventing new registrations. Each sync validates all files and uses a
+transaction, so invalid rows or conflicts leave the database unchanged. After
+the roster contains the correct email and role, register with those exact
+values, then log in with the email and password chosen during registration.
 
 ### 2. Backend API
 ```bash

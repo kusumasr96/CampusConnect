@@ -16,6 +16,32 @@ async function request(path, options = {}) {
   return result;
 }
 
+function notificationsFromResponse(response) {
+  const payloads = [response, response?.data];
+  let payload = null;
+  for (const candidate of payloads) {
+    if (Array.isArray(candidate) || Array.isArray(candidate?.notifications)) {
+      payload = candidate;
+      break;
+    }
+  }
+  const notifications = Array.isArray(payload) ? payload : payload?.notifications;
+  if (
+    !Array.isArray(notifications) ||
+    notifications.some((notification) => !notification || typeof notification !== 'object' || !notification.id)
+  ) {
+    throw new Error('The server returned an invalid notifications response.');
+  }
+
+  const unreadCount = Array.isArray(payload)
+    ? notifications.filter((notification) => !notification.is_read).length
+    : Number(payload.unreadCount ?? notifications.filter((notification) => !notification.is_read).length);
+  if (!Number.isSafeInteger(unreadCount) || unreadCount < 0) {
+    throw new Error('The server returned an invalid unread notification count.');
+  }
+  return { notifications, unreadCount };
+}
+
 export default function NotificationsBell() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -26,7 +52,8 @@ export default function NotificationsBell() {
 
   const loadNotifications = useCallback(async () => {
     try {
-      const result = await request('/notifications');
+      const response = await request('/notifications');
+      const result = notificationsFromResponse(response);
       notificationIds.current = new Set(result.notifications.map((notification) => notification.id));
       setNotifications(result.notifications);
       setUnreadCount(result.unreadCount);
@@ -45,6 +72,7 @@ export default function NotificationsBell() {
   useEffect(() => {
     const socket = io(SOCKET_BASE, { withCredentials: true });
     const handleNewNotification = (notification) => {
+      if (!notification || typeof notification !== 'object' || !notification.id) return;
       if (notificationIds.current.has(notification.id)) return;
       notificationIds.current.add(notification.id);
       setNotifications((current) => [notification, ...current].slice(0, 50));
@@ -77,6 +105,8 @@ export default function NotificationsBell() {
     setOpen(false);
     if (notification.type === 'NEW_MESSAGE' && notification.conversationId) {
       navigate(`/messages?conversationId=${encodeURIComponent(notification.conversationId)}`);
+    } else if (notification.type === 'LOW_ATTENDANCE') {
+      navigate('/attendance');
     }
   };
 

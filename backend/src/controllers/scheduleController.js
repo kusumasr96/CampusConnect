@@ -36,7 +36,7 @@ exports.checkVenueClash = async (roomId, date, startTime, endTime, queryable = d
 };
 
 exports.createScheduleEntry = async (req, res) => {
-  const { type, title, date, startTime, endTime, roomId, branch, semester, section } = req.body;
+  const { type, title, date, startTime, endTime, roomId, branch, semester, section, teacherId } = req.body;
   if (!scheduleTypes.includes(type)) {
     return res.status(400).json({ error: `Type must be one of: ${scheduleTypes.join(', ')}` });
   }
@@ -58,6 +58,11 @@ exports.createScheduleEntry = async (req, res) => {
   if (section !== undefined && section !== null && (typeof section !== 'string' || section.length > 10)) {
     return res.status(400).json({ error: 'Section must be 10 characters or fewer' });
   }
+  if (teacherId !== undefined && teacherId !== null && teacherId !== '' &&
+      (!uuidPattern.test(teacherId) || type !== 'class')) {
+    return res.status(400).json({ error: 'A teacher can only be assigned to a class timetable slot' });
+  }
+  const assignedTeacherId = teacherId || null;
 
   let client;
   let transactionStarted = false;
@@ -86,6 +91,21 @@ exports.createScheduleEntry = async (req, res) => {
       return res.status(409).json({ error: 'Venue clash detected: the selected room is already booked during this time.' });
     }
 
+    if (assignedTeacherId) {
+      const teacher = await client.query(
+        `SELECT id
+         FROM users
+         WHERE id = $1 AND role = 'Teacher' AND is_active = TRUE
+         FOR SHARE`,
+        [assignedTeacherId]
+      );
+      if (teacher.rowCount === 0) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
+        return res.status(404).json({ error: 'Active teacher not found' });
+      }
+    }
+
     const result = await client.query(
       `INSERT INTO schedule (type, title, date, start_time, end_time, room_id, branch, semester, section)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -102,6 +122,16 @@ exports.createScheduleEntry = async (req, res) => {
         section || null
       ]
     );
+    if (assignedTeacherId) {
+      await client.query(
+        `INSERT INTO invigilators (schedule_id, teacher_id)
+         SELECT $1, $2
+         WHERE NOT EXISTS (
+           SELECT 1 FROM invigilators WHERE schedule_id = $1 AND teacher_id = $2
+         )`,
+        [result.rows[0].id, assignedTeacherId]
+      );
+    }
     await client.query('COMMIT');
     transactionStarted = false;
     return res.status(201).json(result.rows[0]);

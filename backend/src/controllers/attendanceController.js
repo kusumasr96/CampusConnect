@@ -244,3 +244,5 @@ exports.getStudentAttendance = async (req, res) => {
     return res.status(500).json({ error: 'Failed to fetch attendance data' });
   }
 };
+
+Object.assign(exports, require('./timetableAttendanceController'));

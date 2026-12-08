@@ -3,11 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { LoaderCircle } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-const ROLE_HOME = {
-  Student: '/schedule',
-  Teacher: '/attendance',
-  Admin: '/feed'
-};
+const VALID_ROLES = ['Student', 'Teacher', 'Admin'];
 
 export default function Login({ onLogin }) {
   const navigate = useNavigate();
@@ -28,25 +24,32 @@ export default function Login({ onLogin }) {
 
     setSubmitting(true);
     try {
-      const response = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ collegeEmail, password })
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(result.error || 'Unable to log in. Please try again.');
+      let response;
+      try {
+        response = await fetch(`${API_BASE}/auth/login`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ collegeEmail, password })
+        });
+      } catch {
+        throw new Error('Unable to log in. Please try again.');
       }
 
-      const user = result.user;
-      if (!user?.id || !ROLE_HOME[user.role]) {
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const backendError = typeof result?.error === 'string' && result.error.trim();
+        throw new Error(backendError || `Login failed (${response.status}).`);
+      }
+
+      const user = result?.user;
+      if (!user?.id || !VALID_ROLES.includes(user.role)) {
         throw new Error('The server returned an invalid account role. Please contact support.');
       }
 
       // The server stores JWTs in HTTP-only cookies; the browser never handles token values.
       onLogin(user);
-      navigate(ROLE_HOME[user.role], { replace: true });
+      navigate('/dashboard', { replace: true });
     } catch (loginError) {
       setError(loginError.message);
     } finally {

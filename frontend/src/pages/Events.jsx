@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, ExternalLink, FileText, LoaderCircle, Trash2, Upload } from 'lucide-react';
+import { formatEventDate } from '../utils/eventDate';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100';
@@ -162,7 +163,7 @@ export default function Events({ isAdmin = false }) {
           <article key={item.id} className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
             <div>
               <h3 className="font-semibold text-slate-900">{item.title}</h3>
-              <p className="mt-1 text-sm text-slate-500">{new Date(`${item.date}T00:00:00`).toLocaleDateString()} · {item.venue}</p>
+              <p className="mt-1 text-sm text-slate-500">{formatEventDate(item.date)} · {item.venue}</p>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-sm font-semibold">
               {item.registration_link && <a href={item.registration_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-600">Registration <ExternalLink className="h-3.5 w-3.5" /></a>}

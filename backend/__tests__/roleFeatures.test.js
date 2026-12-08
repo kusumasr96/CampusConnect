@@ -12,7 +12,7 @@ const adminController = require('../src/controllers/adminController');
 const eventsController = require('../src/controllers/eventsController');
 const messagesController = require('../src/controllers/messagesController');
 const postsController = require('../src/controllers/postsController');
-const { deleteAssetByUrl } = require('../src/utils/cloudinary');
+const { uploadBuffer, deleteAssetByUrl } = require('../src/utils/cloudinary');
 
 const createResponse = () => ({
   status: jest.fn().mockReturnThis(),
@@ -183,6 +183,37 @@ describe('role-based feature controllers', () => {
     expect(db.query.mock.calls[0][0]).toContain('LIMIT $1 OFFSET $2');
     expect(db.query.mock.calls[0][1]).toEqual([25, 75]);
     expect(res.json).toHaveBeenCalledWith(messages);
+  });
+
+  test('stores event dates as PostgreSQL dates and returns a canonical date string', async () => {
+    const createdEvent = {
+      id: '33333333-3333-4333-8333-333333333333',
+      date: '2026-12-08',
+      start_time: '10:10:00'
+    };
+    uploadBuffer.mockResolvedValueOnce({ secure_url: 'https://example.com/event.pdf' });
+    db.query.mockResolvedValueOnce({ rows: [createdEvent] });
+    const req = {
+      body: {
+        title: 'Campus event',
+        type: 'Cultural',
+        date: '2026-12-08',
+        startTime: '10:10',
+        endTime: '11:10',
+        venue: 'JNNCE'
+      },
+      file: { mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.7') },
+      user: { id: '22222222-2222-4222-8222-222222222222' }
+    };
+    const res = createResponse();
+
+    await eventsController.createEvent(req, res);
+
+    expect(db.query.mock.calls[0][0]).toContain('VALUES ($1, $2, $3::date');
+    expect(db.query.mock.calls[0][0]).toContain("TO_CHAR(date, 'YYYY-MM-DD') AS date");
+    expect(db.query.mock.calls[0][1][2]).toBe('2026-12-08');
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith(createdEvent);
   });
 
   test('deletes a private message and its linked notifications', async () => {

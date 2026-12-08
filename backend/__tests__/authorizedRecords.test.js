@@ -50,6 +50,22 @@ describe('authorized record CSV import', () => {
     });
   });
 
+  test('maps seed USN headers and plural role filenames', () => {
+    const records = parseCsv(
+      'full_name,usn,college_email,branch,semester,section\n' +
+      'Example Student,STU-001,student@example.edu,Computing,2,A',
+      inferRoleFromFilename('seeds/students.csv'),
+    );
+    const { normalizedRecords, errors } = validateRecords(records);
+
+    expect(errors).toEqual([]);
+    expect(normalizedRecords[0]).toMatchObject({
+      role: 'Student',
+      employeeId: 'STU-001',
+      email: 'student@example.edu',
+    });
+  });
+
   test('rejects a role that does not match its role-specific CSV filename', () => {
     const records = parseCsv(
       'role,name,email,usn_or_employee_id\nTeacher,Example Student,student@example.edu,STU-001',
@@ -87,5 +103,17 @@ describe('authorized record CSV import', () => {
 
     expect(normalizedRecords).toHaveLength(1);
     expect(errors).toEqual(['Line 3: invalid duplicate college_email.']);
+  });
+
+  test('rejects duplicate employee IDs in the same CSV regardless of case', () => {
+    const records = parseCsv(
+      'role,full_name,usn_or_employee_id,college_email\n' +
+      'Student,First Student,stu-001,first@example.edu\n' +
+      'Student,Second Student,STU-001,second@example.edu',
+    );
+    const { normalizedRecords, errors } = validateRecords(records);
+
+    expect(normalizedRecords).toHaveLength(1);
+    expect(errors).toEqual(['Line 3: invalid duplicate usn_or_employee_id.']);
   });
 });
