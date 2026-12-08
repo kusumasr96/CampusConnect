@@ -14,13 +14,23 @@ function getLocalDate() {
 }
 
 async function request(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, {
-    credentials: 'include',
-    ...options
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'The request could not be completed');
-  return result;
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      credentials: 'include',
+      ...options
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    throw new Error('Unable to reach the server. Check your connection and try again.');
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const backendError = typeof result?.error === 'string' && result.error.trim();
+    const statusDetails = `Request failed with status ${response.status}${response.statusText ? ` (${response.statusText})` : ''}`;
+    throw new Error(backendError || statusDetails);
+  }
+  return result || {};
 }
 
 function arrayFromResponse(response, key, label) {
@@ -56,7 +66,7 @@ function sessionFromResponse(response) {
 }
 
 function formatTime(value) {
-  return typeof value === 'string' ? value.slice(0, 5) : '--:--';
+  return typeof value === 'string' && value.trim() ? value.slice(0, 5) : '--:--';
 }
 
 function PercentageBadge({ percentage }) {
@@ -187,13 +197,14 @@ function TeacherAttendance() {
   const [notice, setNotice] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState(null);
-  const [slots, setSlots] = useState([]);
   const [students, setStudents] = useState([]);
   const [studentsLoading, setStudentsLoading] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
-  const [selectedSlotId, setSelectedSlotId] = useState('');
   const [subject, setSubject] = useState('');
   const [section, setSection] = useState('');
+  const [classDate, setClassDate] = useState(getLocalDate);
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   const [rosterLoading, setRosterLoading] = useState(false);
   const [savingRoster, setSavingRoster] = useState(false);
@@ -229,12 +240,8 @@ function TeacherAttendance() {
     const controller = new AbortController();
     setStudentsLoading(true);
     const studentPath = `/attendance/teacher/students?search=${encodeURIComponent(studentSearch)}`;
-    const slotRequest = editingClass
-      ? Promise.resolve([])
-      : request('/attendance/teacher/timetable-slots', { signal: controller.signal });
-    Promise.all([slotRequest, request(studentPath, { signal: controller.signal })])
-      .then(([slotResponse, studentResponse]) => {
-        setSlots(arrayFromResponse(slotResponse, 'slots', 'timetable slots'));
+    request(studentPath, { signal: controller.signal })
+      .then((studentResponse) => {
         setStudents(arrayFromResponse(studentResponse, 'students', 'student roster'));
       })
       .catch((loadError) => {
@@ -296,16 +303,14 @@ function TeacherAttendance() {
     () => classes.find((item) => item.id === attendanceClassId),
     [classes, attendanceClassId]
   );
-  const selectedSlot = useMemo(
-    () => slots.find((item) => item.timetable_id === selectedSlotId),
-    [slots, selectedSlotId]
-  );
 
   const openNewRoster = () => {
     setEditingClass(null);
-    setSelectedSlotId('');
     setSubject('');
     setSection('');
+    setClassDate(getLocalDate());
+    setStartTime('');
+    setEndTime('');
     setStudentSearch('');
     setSelectedStudentIds([]);
     setRosterLoading(false);
@@ -315,7 +320,6 @@ function TeacherAttendance() {
 
   const openRosterEditor = async (item) => {
     setEditingClass(item);
-    setSelectedSlotId(item.timetable_id || '');
     setSubject(item.subject);
     setSection(item.section || '');
     setStudentSearch('');
@@ -346,6 +350,7 @@ function TeacherAttendance() {
       setError('Choose at least one student for the class roster.');
       return;
     }
+    let createdClass = null;
     setSavingRoster(true);
     setError('');
     setNotice('');
@@ -358,23 +363,39 @@ function TeacherAttendance() {
         });
         setNotice('Class roster updated.');
       } else {
-        if (!selectedSlotId || !subject.trim()) {
-          setError('Choose a timetable slot and enter a subject.');
+        if (!subject.trim() || !classDate) {
+          setError('Enter the subject and class date.');
           return;
         }
-        await request('/attendance/teacher/classes', {
+        const response = await request('/attendance/teacher/classes', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            timetable_id: selectedSlotId,
-            subject,
+            subject_name: subject.trim(),
+            class_date: classDate,
+            start_time: startTime,
+            end_time: endTime,
             section,
-            studentIds: selectedStudentIds
+            student_ids: selectedStudentIds
           })
         });
-        setNotice('Class roster created.');
+        const createdResponse = response?.data && typeof response.data === 'object'
+          ? response.data
+          : response;
+        createdClass = createdResponse?.class && typeof createdResponse.class === 'object'
+          ? createdResponse.class
+          : createdResponse;
+        if (!createdClass?.id) {
+          throw new Error('The server did not return the created class ID.');
+        }
       }
       setModalOpen(false);
+      if (createdClass) {
+        setClasses((current) => [createdClass, ...current.filter((item) => item.id !== createdClass.id)]);
+        setAttendanceDate(classDate);
+        setAttendanceClassId(createdClass.id);
+        setNotice('Class roster created. Attendance is ready to mark.');
+      }
       await loadClasses();
     } catch (saveError) {
       setError(saveError.message);
@@ -428,10 +449,10 @@ function TeacherAttendance() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">Academics</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Class attendance</h1>
-          <p className="mt-1 text-sm text-slate-500">Set up each timetable class roster once, then record daily attendance.</p>
+          <p className="mt-1 text-sm text-slate-500">Set up a class and roster once, then record daily attendance.</p>
         </div>
         <button type="button" onClick={openNewRoster} className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
-          Create from Timetable
+          New Class Roster
         </button>
       </header>
 
@@ -492,8 +513,8 @@ function TeacherAttendance() {
       ) : classes.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
           <ClipboardCheck className="mx-auto h-9 w-9 text-slate-400" />
-          <h2 className="mt-3 font-semibold text-slate-900">No timetable class rosters</h2>
-          <p className="mt-1 text-sm text-slate-500">Create a roster from a class slot assigned to you.</p>
+          <h2 className="mt-3 font-semibold text-slate-900">No class rosters yet</h2>
+          <p className="mt-1 text-sm text-slate-500">Create a class roster to start taking attendance.</p>
         </div>
       ) : (
         <section className="grid gap-4 md:grid-cols-2">
@@ -590,7 +611,7 @@ function TeacherAttendance() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 id="roster-dialog-title" className="text-lg font-semibold text-slate-900">{editingClass ? 'Edit class roster' : 'New Class Roster'}</h2>
-                <p className="mt-1 text-sm text-slate-500">Choose the timetable class and save its student list once.</p>
+                <p className="mt-1 text-sm text-slate-500">Enter the class details and save its student list once.</p>
               </div>
               <button type="button" onClick={() => setModalOpen(false)} aria-label="Close roster dialog" className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">×</button>
             </div>
@@ -601,39 +622,42 @@ function TeacherAttendance() {
                 </div>
               ) : (
                 <>
-                  <label className="block text-sm font-medium text-slate-700">
-                    Timetable class slot
-                    <select
-                      value={selectedSlotId}
-                      required
-                      onChange={(event) => {
-                        const slot = slots.find((item) => item.timetable_id === event.target.value);
-                        setSelectedSlotId(event.target.value);
-                        setSubject(slot?.subject || '');
-                        setSection(slot?.section || '');
-                      }}
-                      className={inputClass}
-                    >
-                      <option value="">Select an assigned class slot</option>
-                      {slots.map((slot) => (
-                        <option key={slot.timetable_id} value={slot.timetable_id}>
-                          {slot.subject} · {slot.section || 'No section'} · {slot.day_of_week} · {slot.start_time}–{slot.end_time}
-                        </option>
-                      ))}
-                    </select>
-                    {!slots.length && <span className="mt-1 block text-xs text-amber-700">No unassigned class slots are linked to your teacher account.</span>}
-                  </label>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-sm font-medium text-slate-700">
-                      Subject
-                      <input value={subject} onChange={(event) => setSubject(event.target.value)} maxLength={150} required className={inputClass} />
+                      Subject name
+                      <input
+                        value={subject}
+                        onChange={(event) => setSubject(event.target.value)}
+                        maxLength={150}
+                        list="teacher-attendance-subjects"
+                        required
+                        className={inputClass}
+                      />
+                      <datalist id="teacher-attendance-subjects">
+                        {Array.from(new Set(classes.map((item) => item.subject).filter(Boolean))).map((name) => (
+                          <option key={name} value={name} />
+                        ))}
+                      </datalist>
                     </label>
                     <label className="text-sm font-medium text-slate-700">
                       Section
                       <input value={section} onChange={(event) => setSection(event.target.value)} maxLength={50} className={inputClass} />
                     </label>
                   </div>
-                  {selectedSlot && <p className="text-xs text-slate-500">{selectedSlot.day_of_week} · {selectedSlot.start_time}–{selectedSlot.end_time} · {formatEventDate(selectedSlot.timetable_date, dateOptions)}</p>}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="text-sm font-medium text-slate-700">
+                      Class date
+                      <input type="date" value={classDate} onChange={(event) => setClassDate(event.target.value)} required className={inputClass} />
+                    </label>
+                    <label className="text-sm font-medium text-slate-700">
+                      Start time
+                      <input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} className={inputClass} />
+                    </label>
+                    <label className="text-sm font-medium text-slate-700">
+                      End time
+                      <input type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} className={inputClass} />
+                    </label>
+                  </div>
                 </>
               )}
               <label className="block text-sm font-medium text-slate-700">
@@ -660,8 +684,12 @@ function TeacherAttendance() {
               </p>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
-                <button type="submit" disabled={savingRoster || rosterLoading || studentsLoading || (!editingClass && !selectedSlotId)} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
-                  {savingRoster ? 'Saving...' : editingClass ? 'Save Roster' : 'Create Roster'}
+                <button
+                  type="submit"
+                  disabled={savingRoster || rosterLoading || studentsLoading || (!editingClass && (!subject.trim() || !classDate || selectedStudentIds.length === 0))}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {savingRoster ? 'Saving...' : editingClass ? 'Save Roster' : 'Create Class & Roster'}
                 </button>
               </div>
             </form>

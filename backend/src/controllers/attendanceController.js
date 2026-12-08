@@ -246,3 +246,130 @@ exports.getStudentAttendance = async (req, res) => {
 };
 
 Object.assign(exports, require('./timetableAttendanceController'));
+
+const createTimetableTeacherClass = exports.createTeacherClass;
+const classDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+const classDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+exports.createTeacherClass = async (req, res) => {
+  const body = req.body || {};
+  const timetableId = body.timetable_id || body.timetableId;
+  if (timetableId) {
+    return createTimetableTeacherClass(req, res);
+  }
+
+  const subject = typeof body.subject_name === 'string'
+    ? body.subject_name.trim()
+    : typeof body.subject === 'string' ? body.subject.trim() : '';
+  if (!subject || subject.length > 150) {
+    return res.status(400).json({ error: 'Subject name must contain 1 to 150 characters' });
+  }
+
+  const section = typeof body.section === 'string' ? body.section.trim() || null : null;
+
+  const studentIdsValue = body.student_ids || body.studentIds;
+  if (!Array.isArray(studentIdsValue) || studentIdsValue.length === 0 || studentIdsValue.length > 500) {
+    return res.status(400).json({ error: 'Select between 1 and 500 students for the class roster' });
+  }
+  const studentIds = studentIdsValue.map((id) => typeof id === 'string' ? id.trim().toLowerCase() : '');
+  if (
+    studentIds.some((id) => !uuidPattern.test(id)) ||
+    new Set(studentIds).size !== studentIds.length
+  ) {
+    return res.status(400).json({ error: 'Student IDs must be unique valid IDs' });
+  }
+
+  const timeSlot = body.time_slot && typeof body.time_slot === 'object' ? body.time_slot : {};
+  const timeSlotParts = typeof body.time_slot === 'string'
+    ? body.time_slot.split(/\s*(?:-|–|to)\s*/i, 2)
+    : [];
+  const startValue = body.start_time ?? body.startTime ?? timeSlot.start_time ?? timeSlot.start ?? timeSlotParts[0];
+  const endValue = body.end_time ?? body.endTime ?? timeSlot.end_time ?? timeSlot.end ?? timeSlotParts[1];
+  const startTime = typeof startValue === 'string' ? startValue.trim() : '';
+  const endTime = typeof endValue === 'string' ? endValue.trim() : '';
+
+  const suppliedDate = body.class_date || body.session_date || null;
+  const today = new Date();
+  const defaultDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const classDate = suppliedDate || defaultDate;
+  if (suppliedDate) {
+    if (!classDatePattern.test(classDate)) {
+      return res.status(400).json({ error: 'Class date must use YYYY-MM-DD format' });
+    }
+    const parsedDate = new Date(`${classDate}T00:00:00.000Z`);
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== classDate) {
+      return res.status(400).json({ error: 'Class date is invalid' });
+    }
+  }
+
+  const derivedDay = classDays[new Date(`${classDate}T00:00:00.000Z`).getUTCDay()];
+  const requestedDay = typeof body.day_of_week === 'string'
+    ? classDays.find((day) => day.toLowerCase() === body.day_of_week.trim().toLowerCase())
+    : null;
+  const dayOfWeek = suppliedDate ? derivedDay : requestedDay || derivedDay;
+
+  let client;
+  let transactionStarted = false;
+  try {
+    client = await db.pool.connect();
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    const students = await client.query(
+      `SELECT student.id
+       FROM users student
+       JOIN authorized_records record ON record.id = student.record_id
+       WHERE student.id = ANY($1::uuid[])
+         AND student.role = 'Student'
+         AND student.is_active = TRUE
+         AND record.role = 'Student'
+         AND record.is_active = TRUE`,
+      [studentIds]
+    );
+    if (students.rowCount !== studentIds.length) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(400).json({ error: 'Every selected student must be an active registered student' });
+    }
+
+    const classResult = await client.query(
+      `INSERT INTO attendance_classes
+         (teacher_id, timetable_id, subject, section, day_of_week, start_time, end_time)
+       VALUES ($1, NULL, $2, $3, $4, $5, $6)
+       RETURNING id, timetable_id, subject, section, day_of_week, start_time, end_time`,
+      [req.user.id, subject, section, dayOfWeek, startTime, endTime]
+    );
+    const attendanceClass = classResult.rows[0];
+    await client.query(
+      `INSERT INTO attendance_class_students (class_id, student_id)
+       SELECT $1, incoming.student_id
+       FROM UNNEST($2::uuid[]) AS incoming(student_id)`,
+      [attendanceClass.id, studentIds]
+    );
+
+    await client.query('COMMIT');
+    transactionStarted = false;
+    return res.status(201).json({
+      ...attendanceClass,
+      class_date: classDate,
+      enrolled_student_count: studentIds.length,
+      below_75_count: 0
+    });
+  } catch (error) {
+    if (transactionStarted && client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Create Custom Attendance Class Rollback Error:', rollbackError);
+      }
+    }
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'The class roster could not be created because it already exists' });
+    }
+    console.error('Create Custom Attendance Class Error:', error);
+    const errorCode = typeof error.code === 'string' ? ` (${error.code})` : '';
+    return res.status(500).json({ error: `Failed to create attendance class${errorCode}` });
+  } finally {
+    if (client) client.release();
+  }
+};
