@@ -6,7 +6,7 @@ const csvFilenames = ['student.csv', 'teacher.csv', 'admin.csv'];
 
 function startAuthorizedRecordsWatcher() {
   const directory = path.resolve(__dirname, '../..');
-  const csvPaths = csvFilenames.map((filename) => path.join(directory, filename));
+  const csvPaths = csvFilenames.map((filename) => path.join(__dirname, '../..', filename));
   const watchedFilenames = new Set(csvFilenames);
   let watcher;
   let timer;
@@ -25,6 +25,14 @@ function startAuthorizedRecordsWatcher() {
     do {
       pendingSync = false;
       try {
+        const missingFiles = csvPaths.filter((csvPath) => !fs.existsSync(csvPath));
+        if (missingFiles.length > 0) {
+          console.warn(
+            `Skipping authorized records CSV sync; missing file(s): ${missingFiles.join(', ')}`,
+          );
+          continue;
+        }
+
         const count = await importRecords(csvPaths, { syncMissing: true });
         console.log(`Synchronized ${count} authorized records from CSV files.`);
       } catch (error) {

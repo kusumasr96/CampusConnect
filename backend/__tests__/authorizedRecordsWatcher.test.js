@@ -35,4 +35,24 @@ describe('authorized record CSV watcher', () => {
     stop();
     expect(watcher.close).toHaveBeenCalledTimes(1);
   });
+
+  test('skips synchronization with a warning when a CSV file is missing', async () => {
+    importRecords.mockClear();
+    jest.spyOn(fs, 'existsSync').mockReturnValue(false);
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const watcher = {
+      on: jest.fn().mockReturnThis(),
+      close: jest.fn()
+    };
+    jest.spyOn(fs, 'watch').mockReturnValue(watcher);
+
+    const stop = await startAuthorizedRecordsWatcher();
+
+    expect(importRecords).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining('Skipping authorized records CSV sync; missing file(s):'),
+    );
+    stop();
+    expect(watcher.close).toHaveBeenCalled();
+  });
 });
