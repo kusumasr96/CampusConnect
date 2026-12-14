@@ -12,6 +12,7 @@ const adminController = require('../src/controllers/adminController');
 const eventsController = require('../src/controllers/eventsController');
 const messagesController = require('../src/controllers/messagesController');
 const postsController = require('../src/controllers/postsController');
+const profileController = require('../src/controllers/profileController');
 const { uploadBuffer, deleteAssetByUrl } = require('../src/utils/cloudinary');
 
 const createResponse = () => ({
@@ -200,7 +201,8 @@ describe('role-based feature controllers', () => {
         date: '2026-12-08',
         startTime: '10:10',
         endTime: '11:10',
-        venue: 'JNNCE'
+        venue: 'JNNCE',
+        branch: 'CSE'
       },
       file: { mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.7') },
       user: { id: '22222222-2222-4222-8222-222222222222' }
@@ -210,8 +212,10 @@ describe('role-based feature controllers', () => {
     await eventsController.createEvent(req, res);
 
     expect(db.query.mock.calls[0][0]).toContain('VALUES ($1, $2, $3::date');
+    expect(db.query.mock.calls[0][0]).toContain('venue, branch, description');
     expect(db.query.mock.calls[0][0]).toContain("TO_CHAR(date, 'YYYY-MM-DD') AS date");
     expect(db.query.mock.calls[0][1][2]).toBe('2026-12-08');
+    expect(db.query.mock.calls[0][1][6]).toBe('CSE');
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith(createdEvent);
   });
@@ -260,5 +264,120 @@ describe('role-based feature controllers', () => {
 
     expect(deleteAssetByUrl).toHaveBeenCalledWith(fileUrl, 'image');
     expect(res.json).toHaveBeenCalledWith({ message: 'Timetable deleted' });
+  });
+
+  test('saves timetable type and branch without semester or batch values', async () => {
+    const timetable = {
+      id: '55555555-5555-4555-8555-555555555555',
+      title: 'Robotics exams',
+      type: 'exam',
+      branch: 'Robotics',
+      file_url: 'https://example.com/timetable.pdf',
+      file_type: 'application/pdf'
+    };
+    uploadBuffer.mockResolvedValueOnce({ secure_url: timetable.file_url });
+    db.query.mockResolvedValueOnce({ rows: [timetable] });
+    const req = {
+      body: { title: timetable.title, type: timetable.type, branch: timetable.branch },
+      file: { mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.7') },
+      user: { id: '22222222-2222-4222-8222-222222222222' }
+    };
+    const res = createResponse();
+
+    await adminController.createTimetableUpload(req, res);
+
+    expect(db.query.mock.calls[0][0]).toContain('(title, type, branch, file_url');
+    expect(db.query.mock.calls[0][0]).not.toContain('batch_year');
+    expect(db.query.mock.calls[0][1]).toEqual([
+      timetable.title,
+      timetable.type,
+      timetable.branch,
+      timetable.file_url,
+      'application/pdf',
+      req.user.id
+    ]);
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  test('filters normal timetable results by class and branch and excludes exams', async () => {
+    const rows = [{ id: '66666666-6666-4666-8666-666666666666', type: 'class', branch: 'CSE' }];
+    db.query.mockResolvedValueOnce({ rows });
+    const req = { query: { type: 'class', branch: 'CSE' } };
+    const res = createResponse();
+
+    await adminController.getTimetableUploads(req, res);
+
+    expect(db.query.mock.calls[0][0]).toContain("type <> 'exam'");
+    expect(db.query.mock.calls[0][0]).toContain('branch = $2');
+    expect(db.query.mock.calls[0][1]).toEqual(['class', 'CSE']);
+    expect(res.json).toHaveBeenCalledWith(rows);
+  });
+
+  test('allows teachers to view student profiles but not other roles', async () => {
+    const userId = '77777777-7777-4777-8777-777777777777';
+    const profile = { id: userId, username: 'Student', role: 'Student', section: 'B', semester: 6 };
+    db.query.mockResolvedValueOnce({ rowCount: 1, rows: [profile] });
+    const req = {
+      params: { userId },
+      user: { id: '88888888-8888-4888-8888-888888888888', role: 'Teacher' }
+    };
+    const res = createResponse();
+
+    await profileController.getUserProfile(req, res);
+
+    expect(db.query.mock.calls[0][1]).toEqual([userId, ['Student'], 'Teacher']);
+    expect(db.query.mock.calls[0][0]).toContain("u.role = ANY($2::text[])");
+    expect(res.json).toHaveBeenCalledWith(profile);
+  });
+
+  test('allows admins to view student and teacher profiles', async () => {
+    const userId = '99999999-9999-4999-8999-999999999999';
+    const profile = { id: userId, username: 'Teacher', role: 'Teacher' };
+    db.query.mockResolvedValueOnce({ rowCount: 1, rows: [profile] });
+    const req = {
+      params: { userId },
+      user: { id: '88888888-8888-4888-8888-888888888888', role: 'Admin' }
+    };
+    const res = createResponse();
+
+    await profileController.getUserProfile(req, res);
+
+    expect(db.query.mock.calls[0][1]).toEqual([userId, ['Student', 'Teacher'], 'Admin']);
+    expect(res.json).toHaveBeenCalledWith(profile);
+  });
+
+  test('rejects profile viewing by students', async () => {
+    const req = {
+      params: { userId: '77777777-7777-4777-8777-777777777777' },
+      user: { id: '88888888-8888-4888-8888-888888888888', role: 'Student' }
+    };
+    const res = createResponse();
+
+    await profileController.getUserProfile(req, res);
+
+    expect(db.query).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  test('persists student profile edits', async () => {
+    const updatedProfile = {
+      id: '77777777-7777-4777-8777-777777777777',
+      username: 'Student Updated',
+      section: 'B',
+      semester: 6,
+      year_of_joining: 2022
+    };
+    db.query.mockResolvedValueOnce({ rowCount: 1, rows: [updatedProfile] });
+    const req = {
+      body: { username: 'Student Updated', section: 'B', semester: '6', yearOfJoining: '2022' },
+      user: { id: updatedProfile.id, role: 'Student' }
+    };
+    const res = createResponse();
+
+    await profileController.updateStudentProfile(req, res);
+
+    expect(db.query.mock.calls[0][0]).toContain('SET username = $1, section = $2, semester = $3, year_of_joining = $4');
+    expect(db.query.mock.calls[0][1]).toEqual(['Student Updated', 'B', 6, 2022, updatedProfile.id]);
+    expect(res.json).toHaveBeenCalledWith(updatedProfile);
   });
 });

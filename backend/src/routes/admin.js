@@ -21,7 +21,7 @@ router.delete('/messages/:messageId', adminController.deleteMessage);
 router.get('/notifications/broadcasts', adminController.getBroadcasts);
 router.delete('/notifications/broadcasts/:broadcastId', adminController.deleteBroadcast);
 router.post('/notifications/broadcast', adminController.broadcastNotification);
-router.get('/timetables', adminController.getTimetableUploads);
+router.get('/timetables', adminController.getAdminTimetableUploads);
 router.post('/timetables', timetableUpload, adminController.createTimetableUpload);
 router.delete('/timetables/:timetableId', adminController.deleteTimetableUpload);
 

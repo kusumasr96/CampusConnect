@@ -8,7 +8,7 @@ CampusConnect is a private college social network and academic activity manageme
 - **Instagram-Style Talent Feed**: Mandatory media categories (`Dance`, `Singing`, `Painting`, `Technical`, `Photography`, `Others`), likes, and comments.
 - **Academic Attendance Engine**: Attendance tracking with real-time automated notifications whenever a student's percentage drops below 75%.
 - **Schedules & Seating Allocation**: Private room & seat allocation view for students and automated venue clash checking across rooms and schedules.
-- **Role-Based Campus Tools**: Admin account and content management, college-wide notifications, event management, and 2024-batch timetables; teacher event creation and student/teacher private messaging; student event and timetable browsing.
+- **Role-Based Campus Tools**: Admin account and content management, college-wide notifications, branch-based event and timetable management; teacher event creation and student/teacher private messaging; student/teacher event, timetable, and exam browsing.
 ## 📂 Project Structure
 
 ```text
@@ -43,12 +43,11 @@ cp .env.example .env
 node setup-db.js
 ```
 
-The setup script creates `campusconnect_db` if needed and applies the schema in
-`backend/src/db/schema.sql`. If you use `DATABASE_URL`, provide valid PostgreSQL
-credentials; the script connects to the `postgres` maintenance database first.
-For an existing database, rerun `node setup-db.js` from `backend` to apply
-additive schema changes such as message/broadcast notification links and event
-brochure fields.
+The setup script applies the schema in `backend/src/db/schema.sql`. When
+`DATABASE_URL` is set, it applies the schema to the database named in that URL,
+matching the backend API connection. Otherwise, it creates `campusconnect_db`
+if needed using the local PostgreSQL settings. For an existing database, rerun
+`node setup-db.js` from `backend` to apply additive schema changes.
 
 To allow users to register, import the college-approved roster into the
 authorized-records whitelist. Each CSV must have a unique `usn_or_employee_id`
@@ -92,10 +91,11 @@ npm run dev
 Sign in to use the role-specific dashboard and navigation. Admins can filter
 the registered-user directory by role and section, moderate feed posts, review
 and delete broadcasts, delete private chat messages, create/delete college
-events, and upload/delete 2024-batch timetables. Deleting a broadcast removes
+events, and upload/delete branch-specific class, test, and exam timetables. Deleting a broadcast removes
 its notification copies for all recipients. Teachers can publish events with
-a PDF brochure and start private message threads with students. Students can
-browse events and filter 2024-batch timetables; students can reply only in
+a PDF brochure and start private message threads with students. Students and
+teachers can browse events, class/test timetables, and branch-filtered exam
+timetables; students can reply only in
 teacher-started threads. Attendance tools are available to Students and
 Teachers, not Admins. Both students and teachers can update their profile
 pictures and use the inbox.

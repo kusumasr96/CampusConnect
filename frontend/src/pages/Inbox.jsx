@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle, MessageSquare, Send } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -148,7 +148,7 @@ export default function Inbox({ user }) {
             <form onSubmit={startConversation} className="space-y-2 border-b border-slate-100 p-3">
               <label className="block text-xs font-semibold text-slate-600">
                 Start a student thread
-                <select value={selectedStudent} onChange={(event) => setSelectedStudent(event.target.value)} required className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm">
+                <select value={selectedStudent} onChange={(event) => setSelectedStudent(event.target.value)} required className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
                   <option value="">Choose student</option>
                   {students.map((student) => <option key={student.id} value={student.id}>{student.username}</option>)}
                 </select>
@@ -164,17 +164,25 @@ export default function Inbox({ user }) {
             ) : conversations.length === 0 ? (
               <p className="p-4 text-sm text-slate-500">No conversations yet.</p>
             ) : conversations.map((thread) => (
-              <button
-                type="button"
+              <div
                 key={thread.id}
-                onClick={() => setSelectedConversation(thread)}
-                className={`block w-full border-b border-slate-100 p-4 text-left hover:bg-slate-50 ${
-                  selectedConversation?.id === thread.id ? 'bg-indigo-50' : ''
+                className={`border-b border-slate-100 p-4 ${
+                  selectedConversation?.id === thread.id ? 'bg-indigo-50' : 'hover:bg-slate-50'
                 }`}
               >
-                <span className="block truncate text-sm font-semibold text-slate-900">{otherParticipant(thread)}</span>
-                <span className="mt-1 block truncate text-xs text-slate-500">{thread.latest_message || 'Conversation started'}</span>
-              </button>
+                {user.role === 'Teacher' && thread.student_id ? (
+                  <Link to={`/profile/users/${encodeURIComponent(thread.student_id)}`} className="block truncate text-sm font-semibold text-indigo-700 hover:underline">
+                    {otherParticipant(thread)}
+                  </Link>
+                ) : (
+                  <button type="button" onClick={() => setSelectedConversation(thread)} className="block truncate text-left text-sm font-semibold text-slate-900">
+                    {otherParticipant(thread)}
+                  </button>
+                )}
+                <button type="button" onClick={() => setSelectedConversation(thread)} className="mt-1 block w-full truncate text-left text-xs text-slate-500 hover:text-indigo-700">
+                  {thread.latest_message || 'Conversation started'}
+                </button>
+              </div>
             ))}
           </div>
         </aside>
@@ -183,7 +191,13 @@ export default function Inbox({ user }) {
           {selectedConversation ? (
             <>
               <header className="border-b border-slate-100 px-4 py-3">
-                <h2 className="font-semibold text-slate-900">{otherParticipant(selectedConversation)}</h2>
+                {user.role === 'Teacher' && selectedConversation.student_id ? (
+                  <Link to={`/profile/users/${encodeURIComponent(selectedConversation.student_id)}`} className="font-semibold text-indigo-700 hover:underline">
+                    {otherParticipant(selectedConversation)}
+                  </Link>
+                ) : (
+                  <h2 className="font-semibold text-slate-900">{otherParticipant(selectedConversation)}</h2>
+                )}
               </header>
               <div className="flex-1 space-y-3 overflow-y-auto p-4">
                 {messages.length === 0 && <p className="py-8 text-center text-sm text-slate-500">Send the first message in this thread.</p>}
@@ -204,7 +218,7 @@ export default function Inbox({ user }) {
                 })}
               </div>
               <form onSubmit={sendMessage} className="flex gap-2 border-t border-slate-100 p-3">
-                <input value={text} onChange={(event) => setText(event.target.value)} maxLength={4000} placeholder="Write a message..." className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none" />
+                <input value={text} onChange={(event) => setText(event.target.value)} maxLength={4000} placeholder="Write a message..." className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
                 <button disabled={busy || !text.trim()} aria-label="Send message" className="rounded-lg bg-indigo-600 px-3 text-white hover:bg-indigo-700 disabled:opacity-50">
                   <Send className="h-4 w-4" />
                 </button>

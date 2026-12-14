@@ -1,6 +1,7 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
+const { isValidEmailAddress } = require('../utils/emailValidation');
 
 const allowedRoles = ['Student', 'Teacher', 'Admin'];
 const accessCookieName = 'accessToken';
@@ -84,8 +85,7 @@ exports.register = async (req, res) => {
     }
     if (
       normalizedUsername.length > 50 ||
-      normalizedEmail.length > 150 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+      !isValidEmailAddress(normalizedEmail)
     ) {
       return res.status(400).json({ error: 'Enter a valid college email and username' });
     }
@@ -138,6 +138,9 @@ exports.login = async (req, res) => {
     const { collegeEmail, password } = req.body;
     if (typeof collegeEmail !== 'string' || typeof password !== 'string' || !collegeEmail.trim() || !password) {
       return res.status(400).json({ error: 'College email and password are required' });
+    }
+    if (!isValidEmailAddress(collegeEmail.trim())) {
+      return res.status(400).json({ error: 'Enter a valid college email address' });
     }
 
     const userResult = await db.query(

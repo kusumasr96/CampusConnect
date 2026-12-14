@@ -1,5 +1,6 @@
 const db = require('../db');
 const { uploadBuffer, deleteAsset, deleteAssetByUrl } = require('../utils/cloudinary');
+const { branchSet: branches } = require('../utils/branches');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const eventTypes = new Set(['Technical', 'Cultural', 'Workshop', 'Notice']);
@@ -21,6 +22,7 @@ exports.createEvent = async (req, res) => {
     startTime,
     endTime,
     venue,
+    branch,
     registrationLink
   } = req.body;
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
@@ -38,6 +40,9 @@ exports.createEvent = async (req, res) => {
   }
   if (typeof venue !== 'string' || !venue.trim() || venue.trim().length > 100) {
     return res.status(400).json({ error: 'Venue must contain 1 to 100 characters' });
+  }
+  if (!branches.has(branch)) {
+    return res.status(400).json({ error: 'Select a valid branch' });
   }
   if (registrationLink) {
     try {
@@ -57,11 +62,11 @@ exports.createEvent = async (req, res) => {
     uploadedAsset = await uploadBuffer(req.file, 'campusconnect/events', 'raw');
     const result = await db.query(
       `INSERT INTO events
-         (title, type, date, start_time, end_time, venue, description,
+         (title, type, date, start_time, end_time, venue, branch, description,
           registration_link, brochure_url, created_by)
-       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10)
+       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING id, title, type, TO_CHAR(date, 'YYYY-MM-DD') AS date,
-                 start_time, end_time, venue, description,
+                 start_time, end_time, venue, branch, description,
                  registration_link, brochure_url, created_by, created_at`,
       [
         title.trim(),
@@ -70,6 +75,7 @@ exports.createEvent = async (req, res) => {
         startTime,
         endTime,
         venue.trim(),
+        branch,
         description ? description.trim() : null,
         registrationLink ? registrationLink.trim() : null,
         uploadedAsset.secure_url,
@@ -91,15 +97,22 @@ exports.createEvent = async (req, res) => {
 };
 
 exports.getEvents = async (req, res) => {
+  const { branch } = req.query;
+  if (branch && !branches.has(branch)) {
+    return res.status(400).json({ error: 'Select a valid branch' });
+  }
+
   try {
     const result = await db.query(
       `SELECT e.id, e.title, e.type, TO_CHAR(e.date, 'YYYY-MM-DD') AS date,
               e.start_time, e.end_time, e.venue,
-              e.description, e.registration_link, e.brochure_url, e.created_at,
+              e.branch, e.description, e.registration_link, e.brochure_url, e.created_at,
               u.username AS creator_username
        FROM events e
        LEFT JOIN users u ON u.id = e.created_by
-       ORDER BY e.date, e.start_time, e.created_at DESC`
+       WHERE ($1::text IS NULL OR e.branch = $1)
+       ORDER BY e.date, e.start_time, e.created_at DESC`,
+      [branch || null]
     );
     return res.json(result.rows);
   } catch (error) {

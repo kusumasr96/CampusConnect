@@ -5,11 +5,13 @@ import Register from './pages/Register';
 import Feed from './pages/Feed';
 import Attendance from './pages/Attendance';
 import Schedule from './pages/Schedule';
+import Exams from './pages/Exams';
 import AdminDashboard from './pages/AdminDashboard';
 import CampusDashboard from './pages/CampusDashboard';
 import Events from './pages/Events';
 import Inbox from './pages/Inbox';
 import Profile from './pages/Profile';
+import UserProfile from './pages/UserProfile';
 import Navbar from './components/Navbar';
 
 const ROLE_HOME = {
@@ -120,7 +122,7 @@ export default function App() {
   return (
     <AppErrorBoundary>
       <BrowserRouter>
-        <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
+        <div className="min-h-screen bg-[#f7f6fc] text-slate-900 font-sans">
           {user && <Navbar user={user} onLogout={handleLogout} />}
           <main className="max-w-5xl mx-auto px-4 py-6">
             {authLoading ? (
@@ -136,11 +138,13 @@ export default function App() {
                   <Route path="/dashboard" element={<Navigate to={getHomeRoute(user)} replace />} />
                   <Route path="/attendance" element={user && ['Teacher', 'Student'].includes(user.role) ? <Attendance user={user} /> : <Navigate to={getHomeRoute(user)} replace />} />
                   <Route path="/schedule" element={user?.role === 'Student' ? <Schedule user={user} /> : <Navigate to={getHomeRoute(user)} replace />} />
-                  <Route path="/campus" element={user?.role === 'Student' ? <CampusDashboard /> : <Navigate to={getHomeRoute(user)} replace />} />
+                  <Route path="/campus" element={user && ['Teacher', 'Student'].includes(user.role) ? <CampusDashboard /> : <Navigate to={getHomeRoute(user)} replace />} />
+                  <Route path="/exams" element={user && ['Teacher', 'Student'].includes(user.role) ? <Exams /> : <Navigate to={getHomeRoute(user)} replace />} />
                   <Route path="/admin" element={user?.role === 'Admin' ? <AdminDashboard /> : <Navigate to={getHomeRoute(user)} replace />} />
                   <Route path="/events" element={user?.role === 'Teacher' ? <Events /> : <Navigate to={getHomeRoute(user)} replace />} />
                   <Route path="/messages" element={user && ['Teacher', 'Student'].includes(user.role) ? <Inbox user={user} /> : <Navigate to={getHomeRoute(user)} replace />} />
-                  <Route path="/profile" element={user && ['Teacher', 'Student'].includes(user.role) ? <Profile /> : <Navigate to={getHomeRoute(user)} replace />} />
+                  <Route path="/profile" element={user && ['Teacher', 'Student'].includes(user.role) ? <Profile user={user} /> : <Navigate to={getHomeRoute(user)} replace />} />
+                  <Route path="/profile/users/:userId" element={user && ['Teacher', 'Admin'].includes(user.role) ? <UserProfile user={user} /> : <Navigate to={getHomeRoute(user)} replace />} />
                   <Route path="*" element={<Navigate to={getHomeRoute(user)} replace />} />
                 </Routes>
               </>

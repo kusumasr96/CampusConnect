@@ -17,7 +17,6 @@ CREATE TABLE IF NOT EXISTS authorized_records (
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
-
 -- 2. Users Table
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -28,10 +27,16 @@ CREATE TABLE IF NOT EXISTS users (
     record_id UUID REFERENCES authorized_records(id) ON DELETE SET NULL,
     avatar_url TEXT,
     bio TEXT,
+    section VARCHAR(10),
+    semester INT,
+    year_of_joining INT,
     is_verified BOOLEAN DEFAULT FALSE,
     is_active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS section VARCHAR(10);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS semester INT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS year_of_joining INT;
 
 -- 3. Email Tokens Table (for verification & password resets)
 CREATE TABLE IF NOT EXISTS email_tokens (
@@ -185,24 +190,34 @@ CREATE TABLE IF NOT EXISTS events (
     description TEXT,
     registration_link TEXT,
     brochure_url TEXT,
+    branch VARCHAR(50),
     created_by UUID REFERENCES users(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
 ALTER TABLE events ADD COLUMN IF NOT EXISTS registration_link TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS brochure_url TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS branch VARCHAR(50);
 
 CREATE TABLE IF NOT EXISTS timetable_uploads (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     title VARCHAR(150) NOT NULL,
     type VARCHAR(20) NOT NULL CHECK (type IN ('exam', 'test', 'class')),
-    batch_year INT NOT NULL CHECK (batch_year = 2024),
-    semester INT NOT NULL CHECK (semester > 0),
+    batch_year INT,
+    semester INT,
+    branch VARCHAR(50),
     file_url TEXT NOT NULL,
     file_type VARCHAR(100) NOT NULL,
     uploaded_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE timetable_uploads ADD COLUMN IF NOT EXISTS branch VARCHAR(50);
+ALTER TABLE timetable_uploads ALTER COLUMN batch_year DROP NOT NULL;
+ALTER TABLE timetable_uploads ALTER COLUMN semester DROP NOT NULL;
+ALTER TABLE timetable_uploads
+    DROP CONSTRAINT IF EXISTS timetable_uploads_batch_year_check;
+ALTER TABLE timetable_uploads
+    DROP CONSTRAINT IF EXISTS timetable_uploads_semester_check;
 
 -- 17. Schedules Table (Clash Detection Central Hub)
 CREATE TABLE IF NOT EXISTS schedule (
@@ -324,6 +339,8 @@ CREATE INDEX IF NOT EXISTS schedule_room_date_time_idx
     ON schedule (room_id, date, start_time, end_time);
 CREATE INDEX IF NOT EXISTS timetable_uploads_batch_semester_type_idx
     ON timetable_uploads (batch_year, semester, type, created_at DESC);
+CREATE INDEX IF NOT EXISTS timetable_uploads_branch_type_created_idx
+    ON timetable_uploads (branch, type, created_at DESC);
 CREATE INDEX IF NOT EXISTS exam_seating_student_schedule_idx
     ON exam_seating (student_id, schedule_id);
 CREATE INDEX IF NOT EXISTS comments_post_created_at_idx

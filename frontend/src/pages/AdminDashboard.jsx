@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { LoaderCircle, MessageSquare, Send, Shield, Trash2, Upload, Users } from 'lucide-react';
 import Events from './Events';
+import { BRANCHES } from '../utils/branches';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const MESSAGE_PAGE_SIZE = 50;
@@ -15,7 +17,7 @@ async function request(path, options = {}) {
   return result;
 }
 
-const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100';
+const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30';
 
 export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
@@ -31,7 +33,7 @@ export default function AdminDashboard() {
   const [roleFilter, setRoleFilter] = useState('all');
   const [sectionFilter, setSectionFilter] = useState('all');
   const [broadcast, setBroadcast] = useState('');
-  const [timetable, setTimetable] = useState({ title: '', type: 'exam', semester: '1', file: null });
+  const [timetable, setTimetable] = useState({ title: '', type: 'exam', branch: '', file: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -125,14 +127,14 @@ export default function AdminDashboard() {
     const formData = new FormData();
     formData.append('title', timetable.title);
     formData.append('type', timetable.type);
-    formData.append('semester', timetable.semester);
+    formData.append('branch', timetable.branch);
     formData.append('file', timetable.file);
     try {
       const created = await request('/admin/timetables', { method: 'POST', body: formData });
       setTimetables((current) => [created, ...current]);
-      setTimetable({ title: '', type: 'exam', semester: '1', file: null });
+      setTimetable({ title: '', type: 'exam', branch: '', file: null });
       event.target.reset();
-      setNotice('2024 batch timetable uploaded.');
+      setNotice('Timetable uploaded.');
     } catch (submitError) {
       setError(submitError.message);
     } finally {
@@ -208,12 +210,12 @@ export default function AdminDashboard() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <header className="rounded-2xl bg-slate-900 p-6 text-white shadow-sm">
+      <header className="rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50 via-purple-50/70 to-white p-6 shadow-xs">
         <div className="flex items-center gap-3">
-          <Shield className="h-7 w-7 text-indigo-300" />
+          <Shield className="h-7 w-7 text-indigo-600" />
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-200">Administration</p>
-            <h1 className="mt-1 text-2xl font-bold">Admin dashboard</h1>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">Administration</p>
+            <h1 className="mt-1 text-2xl font-bold text-slate-900">Admin dashboard</h1>
           </div>
         </div>
       </header>
@@ -240,8 +242,8 @@ export default function AdminDashboard() {
         ))}
       </nav>
 
-      {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-      {notice && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
+      {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
 
       {activeTab === 'users' && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -289,7 +291,13 @@ export default function AdminDashboard() {
                 <tbody className="divide-y divide-slate-100">
                   {filteredUsers.map((account) => (
                     <tr key={account.id}>
-                      <td className="px-5 py-3 font-medium text-slate-900">{account.username}</td>
+                      <td className="px-5 py-3 font-medium text-slate-900">
+                        {account.role === 'Admin' ? account.username : (
+                          <Link to={`/profile/users/${encodeURIComponent(account.id)}`} className="text-indigo-700 hover:underline">
+                            {account.username}
+                          </Link>
+                        )}
+                      </td>
                       <td className="px-5 py-3 text-slate-600">{account.college_email}</td>
                       <td className="px-5 py-3">{account.role}</td>
                       <td className="px-5 py-3">{account.section || '-'}</td>
@@ -322,8 +330,9 @@ export default function AdminDashboard() {
                 className={fieldClass}
               />
             </label>
-            <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
-              <Send className="h-4 w-4" /> {busy ? 'Sending...' : 'Send broadcast'}
+            <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60">
+              {busy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+              {busy ? 'Sending...' : 'Send broadcast'}
             </button>
           </form>
 
@@ -334,7 +343,7 @@ export default function AdminDashboard() {
             ) : broadcasts.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No broadcasts have been sent.</p>
             ) : broadcasts.map((item) => (
-              <article key={item.id} className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-start">
+              <article key={item.id} className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md sm:flex-row sm:items-start">
                 <div className="min-w-0">
                   <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{item.message}</p>
                   <p className="mt-2 text-xs text-slate-500">
@@ -352,9 +361,9 @@ export default function AdminDashboard() {
 
       {activeTab === 'timetables' && (
         <div className="space-y-5">
-          <form onSubmit={uploadTimetable} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+          <form onSubmit={uploadTimetable} className="grid gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <h2 className="font-semibold text-slate-900">Upload a 2024 batch timetable</h2>
+              <h2 className="font-semibold text-slate-900">Upload Timetable</h2>
               <p className="mt-1 text-sm text-slate-500">PDF and common image formats are stored in Cloudinary.</p>
             </div>
             <label className="text-sm font-medium text-slate-700">
@@ -364,22 +373,26 @@ export default function AdminDashboard() {
             <label className="text-sm font-medium text-slate-700">
               Timetable type
               <select value={timetable.type} onChange={(event) => setTimetable({ ...timetable, type: event.target.value })} className={fieldClass}>
-                <option value="exam">Exam</option>
-                <option value="test">Test</option>
                 <option value="class">Class</option>
+                <option value="test">Test</option>
+                <option value="exam">Exam</option>
               </select>
             </label>
             <label className="text-sm font-medium text-slate-700">
-              Semester
-              <input type="number" min="1" step="1" value={timetable.semester} onChange={(event) => setTimetable({ ...timetable, semester: event.target.value })} required className={fieldClass} />
+              Branch
+              <select value={timetable.branch} onChange={(event) => setTimetable({ ...timetable, branch: event.target.value })} required className={fieldClass}>
+                <option value="">Select a branch</option>
+                {BRANCHES.map((branch) => <option value={branch} key={branch}>{branch}</option>)}
+              </select>
             </label>
             <label className="text-sm font-medium text-slate-700">
               PDF or image
               <input type="file" accept="application/pdf,image/jpeg,image/png,image/gif,image/webp" onChange={(event) => setTimetable({ ...timetable, file: event.target.files?.[0] || null })} required className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-indigo-700`} />
             </label>
             <div className="sm:col-span-2">
-              <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
-                <Upload className="h-4 w-4" /> {busy ? 'Uploading...' : 'Upload timetable'}
+              <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60">
+                {busy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />}
+                {busy ? 'Uploading...' : 'Upload timetable'}
               </button>
             </div>
           </form>
@@ -387,14 +400,24 @@ export default function AdminDashboard() {
           <section className="space-y-3">
             <h2 className="font-semibold text-slate-900">Uploaded timetables</h2>
             {loadingItems ? (
-              <div className="flex justify-center py-8 text-indigo-600"><LoaderCircle className="h-6 w-6 animate-spin" /></div>
+              <div className="grid gap-3 md:grid-cols-2" aria-label="Loading uploaded timetables">
+                {[1, 2].map((item) => (
+                  <div key={item} aria-hidden="true" className="animate-pulse rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
+                    <div className="h-4 w-2/3 rounded bg-slate-200" />
+                    <div className="mt-4 h-6 w-1/3 rounded-full bg-slate-100" />
+                  </div>
+                ))}
+              </div>
             ) : timetables.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No timetables uploaded.</p>
             ) : timetables.map((item) => (
-              <article key={item.id} className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
-                <div>
+              <article key={item.id} className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200/80 border-l-4 border-l-indigo-400 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md sm:flex-row sm:items-center">
+                <div className="min-w-0">
                   <a href={item.file_url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">{item.title}</a>
-                  <p className="mt-1 text-sm text-slate-500">{item.type} · Semester {item.semester} · Batch {item.batch_year}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold capitalize text-indigo-700">{item.type}</span>
+                    <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700">{item.branch || 'Branch not specified'}</span>
+                  </div>
                 </div>
                 <button type="button" disabled={busy} onClick={() => deleteTimetable(item)} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
                   <Trash2 className="h-4 w-4" /> Delete

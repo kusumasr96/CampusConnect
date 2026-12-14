@@ -1,6 +1,7 @@
 const { randomUUID } = require('crypto');
 const db = require('../db');
 const { uploadBuffer, deleteAsset, deleteAssetByUrl } = require('../utils/cloudinary');
+const { branchSet: branches } = require('../utils/branches');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const timetableTypes = new Set(['exam', 'test', 'class']);
@@ -174,16 +175,15 @@ exports.deleteMessage = async (req, res) => {
 };
 
 exports.createTimetableUpload = async (req, res) => {
-  const { title, type, semester } = req.body;
-  const parsedSemester = Number(semester);
+  const { title, type, branch } = req.body;
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
     return res.status(400).json({ error: 'Title must contain 1 to 150 characters' });
   }
   if (!timetableTypes.has(type)) {
     return res.status(400).json({ error: 'Type must be exam, test, or class' });
   }
-  if (!Number.isInteger(parsedSemester) || parsedSemester < 1) {
-    return res.status(400).json({ error: 'Semester must be a positive whole number' });
+  if (!branches.has(branch)) {
+    return res.status(400).json({ error: 'Select a valid branch' });
   }
   if (!req.file || !validUploadContent(req.file)) {
     return res.status(400).json({ error: 'Upload a valid PDF or image timetable' });
@@ -195,13 +195,13 @@ exports.createTimetableUpload = async (req, res) => {
     uploadedAsset = await uploadBuffer(req.file, 'campusconnect/timetables', resourceType);
     const result = await db.query(
       `INSERT INTO timetable_uploads
-         (title, type, batch_year, semester, file_url, file_type, uploaded_by)
-       VALUES ($1, $2, 2024, $3, $4, $5, $6)
-       RETURNING id, title, type, batch_year, semester, file_url, file_type, created_at`,
+         (title, type, branch, file_url, file_type, uploaded_by)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, title, type, branch, file_url, file_type, created_at`,
       [
         title.trim(),
         type,
-        parsedSemester,
+        branch,
         uploadedAsset.secure_url,
         req.file.mimetype,
         req.user.id
@@ -221,32 +221,37 @@ exports.createTimetableUpload = async (req, res) => {
   }
 };
 
-exports.getTimetableUploads = async (req, res) => {
-  const { type, semester } = req.query;
-  if (type && !timetableTypes.has(type)) {
-    return res.status(400).json({ error: 'Type must be exam, test, or class' });
+const listTimetableUploads = async (req, res, { includeExams = false, examOnly = false } = {}) => {
+  const { type, branch } = req.query;
+  if (type && (!timetableTypes.has(type) || (!includeExams && type === 'exam'))) {
+    return res.status(400).json({ error: 'Type must be class or test' });
   }
-  if (semester !== undefined && (!/^\d+$/.test(semester) || Number(semester) < 1)) {
-    return res.status(400).json({ error: 'Semester must be a positive whole number' });
+  if (branch && !branches.has(branch)) {
+    return res.status(400).json({ error: 'Select a valid branch' });
   }
 
-  const values = [2024];
-  const filters = ['batch_year = $1'];
+  const values = [];
+  const filters = [];
+  if (examOnly) {
+    filters.push("type = 'exam'");
+  } else if (!includeExams) {
+    filters.push("type <> 'exam'");
+  }
   if (type) {
     values.push(type);
     filters.push(`type = $${values.length}`);
   }
-  if (semester !== undefined) {
-    values.push(Number(semester));
-    filters.push(`semester = $${values.length}`);
+  if (branch) {
+    values.push(branch);
+    filters.push(`branch = $${values.length}`);
   }
 
   try {
     const result = await db.query(
-      `SELECT id, title, type, batch_year, semester, file_url, file_type, created_at
+      `SELECT id, title, type, branch, file_url, file_type, created_at
        FROM timetable_uploads
-       WHERE ${filters.join(' AND ')}
-       ORDER BY semester, created_at DESC`,
+       WHERE ${filters.length ? filters.join(' AND ') : 'TRUE'}
+       ORDER BY branch NULLS LAST, created_at DESC`,
       values
     );
     return res.json(result.rows);
@@ -255,6 +260,10 @@ exports.getTimetableUploads = async (req, res) => {
     return res.status(500).json({ error: 'Failed to fetch timetable uploads' });
   }
 };
+
+exports.getTimetableUploads = (req, res) => listTimetableUploads(req, res);
+exports.getExamTimetables = (req, res) => listTimetableUploads(req, res, { examOnly: true });
+exports.getAdminTimetableUploads = (req, res) => listTimetableUploads(req, res, { includeExams: true });
 
 exports.deleteTimetableUpload = async (req, res) => {
   const { timetableId } = req.params;

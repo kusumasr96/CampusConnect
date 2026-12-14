@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Heart, ImagePlus, LoaderCircle, MessageCircle, Plus, Tag, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Heart, ImagePlus, LoaderCircle, MessageCircle, Plus, RotateCcw, Tag, X } from 'lucide-react';
 
 const CATEGORIES = ['All', 'Dance', 'Singing', 'Painting', 'Technical', 'Photography', 'Others'];
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -23,6 +24,13 @@ function initials(username = 'Campus member') {
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join('');
+}
+
+function getProfileHref(viewer, targetId, targetRole) {
+  const canViewProfile = viewer?.role === 'Admin'
+    ? ['Student', 'Teacher'].includes(targetRole)
+    : viewer?.role === 'Teacher' && targetRole === 'Student';
+  return targetId && canViewProfile ? `/profile/users/${encodeURIComponent(targetId)}` : null;
 }
 
 function PostMedia({ post }) {
@@ -272,19 +280,29 @@ export default function Feed({ user }) {
 
   return (
     <div className="mx-auto min-w-0 max-w-2xl space-y-5 overflow-x-hidden pb-12">
-      <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <header className="flex flex-col gap-4 rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50 via-purple-50/70 to-white p-6 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">CampusConnect</p>
-          <h1 className="mt-1 text-xl font-bold text-slate-900">Talent feed</h1>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">CampusConnect community</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Talent feed</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-600">Discover what your campus community is creating.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => { setPostError(''); setShowCreateModal(true); }}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-        >
-          <Plus className="h-4 w-4" />
-          Create post
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          {loading ? (
+            <span className="h-8 w-20 animate-pulse rounded-full bg-white/80" aria-hidden="true" />
+          ) : (
+            <span className="rounded-full border border-indigo-100 bg-white/80 px-3 py-1.5 text-xs font-semibold text-indigo-700" aria-live="polite">
+              {posts.length} {showMyPosts ? (posts.length === 1 ? 'post' : 'posts') : (posts.length === 1 ? 'campus post' : 'campus posts')}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => { setPostError(''); setShowCreateModal(true); }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-indigo-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:ring-offset-2"
+          >
+            <Plus className="h-4 w-4" />
+            Create post
+          </button>
+        </div>
       </header>
 
       <div className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
@@ -292,7 +310,7 @@ export default function Feed({ user }) {
           type="button"
           onClick={() => setShowMyPosts(false)}
           className={`whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${
-            !showMyPosts ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            !showMyPosts ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
           For you
@@ -301,7 +319,7 @@ export default function Feed({ user }) {
           type="button"
           onClick={() => setShowMyPosts(true)}
           className={`whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${
-            showMyPosts ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            showMyPosts ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
           My posts
@@ -332,26 +350,46 @@ export default function Feed({ user }) {
       )}
 
       {loading ? (
-        <div className="flex justify-center py-16 text-indigo-600" aria-label="Loading posts">
-          <LoaderCircle className="h-7 w-7 animate-spin" />
+        <div className="space-y-5" aria-label="Loading posts">
+          {[1, 2, 3].map((item) => (
+            <div key={item} aria-hidden="true" className="animate-pulse overflow-hidden rounded-xl border border-slate-200/80 bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-3">
+                <span className="h-10 w-10 rounded-full bg-slate-200" />
+                <span className="h-4 w-36 rounded bg-slate-200" />
+              </div>
+              <span className="mt-5 block h-48 rounded-lg bg-slate-100" />
+              <span className="mt-4 block h-3 w-2/3 rounded bg-slate-100" />
+            </div>
+          ))}
         </div>
       ) : posts.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-          <ImagePlus className="mx-auto h-9 w-9 text-slate-400" />
-          <h2 className="mt-3 font-semibold text-slate-900">No posts yet</h2>
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-xs">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+            <ImagePlus className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <h2 className="mt-4 font-semibold text-slate-900">No posts match these filters</h2>
           <p className="mt-1 text-sm text-slate-500">
             {showMyPosts ? 'Your talent posts will show up here.' : 'Be the first to share something with your campus.'}
           </p>
-          {!showMyPosts && (
-            <button type="button" onClick={() => setShowCreateModal(true)} className="mt-4 text-sm font-semibold text-indigo-600 hover:text-indigo-700">
-              Share your talent
-            </button>
-          )}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {(selectedCategory !== 'All' || showMyPosts) && (
+              <button type="button" onClick={() => { setSelectedCategory('All'); setShowMyPosts(false); }} className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50">
+                <RotateCcw className="h-4 w-4" aria-hidden="true" /> Reset filters
+              </button>
+            )}
+            {!showMyPosts && (
+              <button type="button" onClick={() => setShowCreateModal(true)} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700">
+                Share your talent
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-5">
-          {posts.map((post) => (
-            <article key={post.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          {posts.map((post) => {
+            const profileHref = getProfileHref(user, post.user_id, post.role);
+            return (
+            <article key={post.id} className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
               <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
                 <div className="flex min-w-0 items-center gap-3">
                   {post.avatar_url ? (
@@ -362,7 +400,11 @@ export default function Feed({ user }) {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">{post.username || 'Campus member'}</p>
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {profileHref ? (
+                        <Link to={profileHref} className="text-indigo-700 hover:underline">{post.username || 'Campus member'}</Link>
+                      ) : post.username || 'Campus member'}
+                    </p>
                     <p className="text-xs text-slate-500">
                       {post.role || 'Campus member'}
                       {post.created_at && ` · ${new Date(post.created_at).toLocaleDateString()}`}
@@ -418,13 +460,18 @@ export default function Feed({ user }) {
                 </div>
                 {post.caption && (
                   <p className="break-words text-sm leading-6 text-slate-700">
-                    <span className="mr-1.5 font-semibold text-slate-900">{post.username}</span>
+                    {profileHref ? (
+                      <Link to={profileHref} className="mr-1.5 font-semibold text-indigo-700 hover:underline">{post.username}</Link>
+                    ) : (
+                      <span className="mr-1.5 font-semibold text-slate-900">{post.username}</span>
+                    )}
                     {post.caption}
                   </p>
                 )}
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -460,7 +507,7 @@ export default function Feed({ user }) {
                 value={category}
                 onChange={(event) => setCategory(event.target.value)}
                 required
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
               >
                 <option value="" disabled>Select a talent category</option>
                 {CATEGORIES.slice(1).map((item) => <option key={item} value={item}>{item}</option>)}
@@ -475,7 +522,7 @@ export default function Feed({ user }) {
                 maxLength={2200}
                 rows={3}
                 placeholder="Tell your campus about it..."
-                className="w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
               />
               <span className="mt-1 block text-right text-xs text-slate-400">{caption.length}/2200</span>
             </label>
@@ -522,14 +569,15 @@ export default function Feed({ user }) {
                 maxLength={1000}
                 placeholder="Write a comment..."
                 aria-label="Write a comment"
-                className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
               />
               <button
                 type="submit"
                 disabled={submittingComment || !commentText.trim()}
-                className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submittingComment ? 'Sending' : 'Send'}
+                {submittingComment && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {submittingComment ? 'Sending...' : 'Send'}
               </button>
             </div>
             {commentError && comments.length > 0 && <p role="alert" className="mt-2 text-sm text-rose-700">{commentError}</p>}

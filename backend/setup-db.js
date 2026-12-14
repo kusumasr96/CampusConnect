@@ -4,21 +4,29 @@ const path = require('path');
 require('./src/config/loadEnv');
 
 async function setup() {
-  const dbName = process.env.DB_NAME || 'campusconnect_db';
   const databaseUrl = process.env.DATABASE_URL;
-  const maintenanceConfig = databaseUrl
-    ? { connectionString: getConnectionString(databaseUrl, 'postgres') }
-    : {
-        user: process.env.DB_USER || 'postgres',
-        password: process.env.DB_PASSWORD || undefined,
-        host: process.env.DB_HOST || 'localhost',
-        port: Number(process.env.DB_PORT || 5432),
-        database: 'postgres',
-      };
-
-  const adminClient = new Client(maintenanceConfig);
+  const dbName = process.env.DB_NAME || 'campusconnect_db';
+  let adminClient;
+  let databaseClient;
 
   try {
+    if (databaseUrl) {
+      databaseClient = new Client({ connectionString: databaseUrl });
+      await databaseClient.connect();
+      await applySchema(databaseClient);
+      const { rows } = await databaseClient.query('SELECT current_database() AS database_name');
+      console.log(`Database "${rows[0].database_name}" schema is ready.`);
+      return;
+    }
+
+    const maintenanceConfig = {
+      user: process.env.DB_USER || 'postgres',
+      password: process.env.DB_PASSWORD || undefined,
+      host: process.env.DB_HOST || 'localhost',
+      port: Number(process.env.DB_PORT || 5432),
+      database: 'postgres',
+    };
+    adminClient = new Client(maintenanceConfig);
     await adminClient.connect();
     console.log('Connected to PostgreSQL server...');
 
@@ -33,34 +41,25 @@ async function setup() {
       console.log(`Database "${dbName}" already exists.`);
     }
 
-    const databaseClient = new Client(
-      databaseUrl
-        ? { connectionString: getConnectionString(databaseUrl, dbName) }
-        : { ...maintenanceConfig, database: dbName },
-    );
-    try {
-      await databaseClient.connect();
-      const schema = fs.readFileSync(
-        path.join(__dirname, 'src', 'db', 'schema.sql'),
-        'utf8',
-      );
-      await databaseClient.query(schema);
-      console.log(`Database "${dbName}" schema is ready.`);
-    } finally {
-      await databaseClient.end();
-    }
+    databaseClient = new Client({ ...maintenanceConfig, database: dbName });
+    await databaseClient.connect();
+    await applySchema(databaseClient);
+    console.log(`Database "${dbName}" schema is ready.`);
   } catch (err) {
     console.error('Error setting up database:', err);
     process.exitCode = 1;
   } finally {
-    await adminClient.end();
+    if (databaseClient) await databaseClient.end();
+    if (adminClient) await adminClient.end();
   }
 }
 
-function getConnectionString(connectionString, database) {
-  const url = new URL(connectionString);
-  url.pathname = `/${database}`;
-  return url.toString();
+async function applySchema(client) {
+  const schema = fs.readFileSync(
+    path.join(__dirname, 'src', 'db', 'schema.sql'),
+    'utf8',
+  );
+  await client.query(schema);
 }
 
 function quoteIdentifier(identifier) {

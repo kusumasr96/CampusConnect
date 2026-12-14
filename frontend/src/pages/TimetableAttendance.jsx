@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CalendarDays, CheckCircle2, ClipboardCheck, LoaderCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { formatEventDate } from '../utils/eventDate';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const SOCKET_BASE = API_BASE.replace(/\/api\/?$/, '');
 const dateOptions = { year: 'numeric', month: 'short', day: 'numeric' };
-const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100';
+const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30';
 
 function getLocalDate() {
   const date = new Date();
@@ -497,7 +498,9 @@ function TeacherAttendance() {
                   {lowAttendanceRows.map((row) => (
                     <tr key={`${row.class_id}-${row.student_id}`}>
                       <td className="px-4 py-3">
-                        <p className="font-medium text-slate-800">{row.name}</p>
+                        <Link to={`/profile/users/${encodeURIComponent(row.student_id)}`} className="font-medium text-indigo-700 hover:underline">
+                          {row.name}
+                        </Link>
                         <p className="text-xs text-slate-500">{row.usn || row.email}</p>
                       </td>
                       <td className="px-4 py-3 text-slate-600">{row.subject}{row.section ? ` · ${row.section}` : ''}</td>
@@ -570,7 +573,9 @@ function TeacherAttendance() {
                 {session.students.map((student) => (
                   <div key={student.student_id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <p className="font-medium text-slate-800">{student.name}</p>
+                      <Link to={`/profile/users/${encodeURIComponent(student.student_id)}`} className="font-medium text-indigo-700 hover:underline">
+                        {student.name}
+                      </Link>
                       <p className="text-xs text-slate-500">{student.usn || student.email} · Attended {student.attended_classes}/{student.total_classes}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -594,8 +599,8 @@ function TeacherAttendance() {
                   </div>
                 ))}
               </div>
-              <button type="submit" disabled={savingAttendance} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
-                {savingAttendance && <LoaderCircle className="h-4 w-4 animate-spin" />}
+              <button type="submit" disabled={savingAttendance} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 hover:shadow-md focus-visible:ring-2 focus-visible:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60">
+                {savingAttendance && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 {savingAttendance ? 'Saving...' : 'Save Attendance'}
               </button>
             </form>
@@ -670,13 +675,21 @@ function TeacherAttendance() {
                 ) : students.length === 0 ? (
                   <p className="p-4 text-sm text-slate-500">No registered students match this search.</p>
                 ) : students.map((student) => (
-                  <label key={student.student_id} className="flex cursor-pointer items-center gap-3 border-b border-slate-100 px-3 py-2 last:border-b-0 hover:bg-slate-50">
-                    <input type="checkbox" disabled={rosterLoading} checked={selectedStudentIds.includes(student.student_id)} onChange={() => toggleStudent(student.student_id)} />
+                  <div key={student.student_id} className="flex items-center gap-3 border-b border-slate-100 px-3 py-2 last:border-b-0 hover:bg-slate-50">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${student.name}`}
+                      disabled={rosterLoading}
+                      checked={selectedStudentIds.includes(student.student_id)}
+                      onChange={() => toggleStudent(student.student_id)}
+                    />
                     <span className="min-w-0 text-sm">
-                      <span className="block font-medium text-slate-800">{student.name}</span>
+                      <Link to={`/profile/users/${encodeURIComponent(student.student_id)}`} className="block font-medium text-indigo-700 hover:underline">
+                        {student.name}
+                      </Link>
                       <span className="block truncate text-xs text-slate-500">{student.usn} · {student.email}</span>
                     </span>
-                  </label>
+                  </div>
                 ))}
               </div>
               <p className="text-xs text-slate-500">
@@ -687,8 +700,9 @@ function TeacherAttendance() {
                 <button
                   type="submit"
                   disabled={savingRoster || rosterLoading || studentsLoading || (!editingClass && (!subject.trim() || !classDate || selectedStudentIds.length === 0))}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 hover:shadow-md focus-visible:ring-2 focus-visible:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60"
                 >
+                  {savingRoster && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
                   {savingRoster ? 'Saving...' : editingClass ? 'Save Roster' : 'Create Class & Roster'}
                 </button>
               </div>

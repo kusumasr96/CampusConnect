@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LoaderCircle } from 'lucide-react';
+import { isValidEmailAddress } from '../utils/email';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const ACCOUNT_TYPES = ['Student', 'Teacher', 'Admin'];
@@ -28,8 +29,8 @@ export default function Register() {
       setError('Username must contain between 1 and 50 characters.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(collegeEmail)) {
-      setError('Enter a valid college email address.');
+    if (!isValidEmailAddress(collegeEmail)) {
+      setError('Enter a valid email address, such as name@gmail.com or name@college.ac.in.');
       return;
     }
     if (new TextEncoder().encode(password).length < 8 || new TextEncoder().encode(password).length > 72) {
@@ -77,14 +78,14 @@ export default function Register() {
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <div>
             <label htmlFor="register-account-type" className="mb-1 block text-xs font-semibold text-slate-700">Account type</label>
             <select
               id="register-account-type"
               value={accountType}
               onChange={(event) => setAccountType(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
             >
               {ACCOUNT_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
             </select>
@@ -100,7 +101,7 @@ export default function Register() {
               maxLength={50}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
             />
           </div>
           <div>
@@ -114,7 +115,7 @@ export default function Register() {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="must match an authorized college record"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
             />
             <p className="mt-1 text-xs text-slate-500">Your email and account type are checked against the college whitelist.</p>
           </div>
@@ -129,7 +130,7 @@ export default function Register() {
               maxLength={72}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
             />
             <p className="mt-1 text-xs text-slate-500">Use at least 8 characters.</p>
           </div>

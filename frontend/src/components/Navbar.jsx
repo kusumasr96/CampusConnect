@@ -1,41 +1,45 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Home, Calendar, CheckSquare, LogOut, Menu, MessageSquare, Shield, UserCircle, X } from 'lucide-react';
+import { Link, NavLink } from 'react-router-dom';
+import { Calendar, GraduationCap, Home, LogOut, Menu, MessageSquare, Shield, UserCircle, X } from 'lucide-react';
 import NotificationsBell from './NotificationsBell';
+
+const navigationClass = ({ isActive }) => `flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm transition-all duration-200 ${
+  isActive
+    ? 'bg-indigo-50 font-semibold text-indigo-700'
+    : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-indigo-700'
+}`;
 
 export default function Navbar({ user, onLogout }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 
   return (
-    <header className="sticky top-0 z-50 border-b border-slate-200 bg-white">
+    <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/90 shadow-xs backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4">
-        <Link to="/feed" onClick={closeMenu} className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-xl font-bold text-transparent">
+        <Link to="/feed" onClick={closeMenu} className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-xl font-bold text-transparent">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 ring-1 ring-indigo-100">
+            <GraduationCap className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+          </span>
           CampusConnect
         </Link>
-        <nav className="hidden items-center gap-5 md:flex" aria-label="Main navigation">
-          <Link to="/feed" className="flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-indigo-600">
+        <nav className="hidden items-center gap-2 md:flex" aria-label="Main navigation">
+          <NavLink to="/feed" end className={navigationClass}>
             <Home className="h-4 w-4" /> Feed
-          </Link>
+          </NavLink>
           {['Teacher', 'Student'].includes(user.role) && (
-            <Link to="/attendance" className="flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-indigo-600">
-              <CheckSquare className="h-4 w-4" /> Attendance
-            </Link>
-          )}
-          {user.role === 'Student' && (
-            <Link to="/schedule" className="flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-indigo-600">
-              <Calendar className="h-4 w-4" /> My exams
-            </Link>
-          )}
-          {user.role === 'Student' && (
-            <Link to="/campus" className="text-sm font-medium text-slate-600 transition hover:text-indigo-600">
+            <NavLink to="/campus" className={navigationClass}>
               Events & timetables
-            </Link>
+            </NavLink>
+          )}
+          {['Teacher', 'Student'].includes(user.role) && (
+            <NavLink to="/exams" className={navigationClass}>
+              <Calendar className="h-4 w-4" /> Exams
+            </NavLink>
           )}
           {user.role === 'Teacher' && (
-            <Link to="/events" className="text-sm font-medium text-slate-600 transition hover:text-indigo-600">
-              Events
-            </Link>
+            <NavLink to="/events" className={navigationClass}>
+              Teacher tools
+            </NavLink>
           )}
           {(user.role === 'Teacher' || user.role === 'Student') && (
             <>
@@ -74,28 +78,23 @@ export default function Navbar({ user, onLogout }) {
       </div>
       {menuOpen && (
         <nav className="space-y-1 border-t border-slate-100 bg-white px-4 py-3 md:hidden" aria-label="Mobile navigation">
-          <Link to="/feed" onClick={closeMenu} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
+          <NavLink to="/feed" end onClick={closeMenu} className={({ isActive }) => `${navigationClass({ isActive })} w-full`}>
             <Home className="h-4 w-4" /> Feed
-          </Link>
+          </NavLink>
           {['Teacher', 'Student'].includes(user.role) && (
-            <Link to="/attendance" onClick={closeMenu} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
-              <CheckSquare className="h-4 w-4" /> Attendance
-            </Link>
-          )}
-          {user.role === 'Student' && (
-            <Link to="/schedule" onClick={closeMenu} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
-              <Calendar className="h-4 w-4" /> My exams
-            </Link>
-          )}
-          {user.role === 'Student' && (
-            <Link to="/campus" onClick={closeMenu} className="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
+            <NavLink to="/campus" onClick={closeMenu} className={({ isActive }) => `${navigationClass({ isActive })} w-full`}>
               Events & timetables
-            </Link>
+            </NavLink>
+          )}
+          {['Teacher', 'Student'].includes(user.role) && (
+            <NavLink to="/exams" onClick={closeMenu} className={({ isActive }) => `${navigationClass({ isActive })} w-full`}>
+              <Calendar className="h-4 w-4" /> Exams
+            </NavLink>
           )}
           {user.role === 'Teacher' && (
-            <Link to="/events" onClick={closeMenu} className="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600">
-              Events
-            </Link>
+            <NavLink to="/events" onClick={closeMenu} className={({ isActive }) => `${navigationClass({ isActive })} w-full`}>
+              Teacher tools
+            </NavLink>
           )}
           {(user.role === 'Teacher' || user.role === 'Student') && (
             <>

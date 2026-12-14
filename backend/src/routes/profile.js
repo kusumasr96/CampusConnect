@@ -10,8 +10,11 @@ const avatarUpload = createUploadMiddleware(
   10 * 1024 * 1024
 );
 
-router.use(authenticateToken, authorizeRoles('Student', 'Teacher'));
+router.use(authenticateToken);
+router.get('/users/:userId', authorizeRoles('Teacher', 'Admin'), profileController.getUserProfile);
+router.use(authorizeRoles('Student', 'Teacher'));
 router.get('/me', profileController.getMe);
+router.put('/me', authorizeRoles('Student'), profileController.updateStudentProfile);
 router.post('/avatar', avatarUpload, profileController.updateAvatar);
 
 module.exports = router;
